@@ -1,0 +1,21 @@
+## Sach giao khoa
+
+## Requiremnts
+- Hãy tạo 1 web site build bằng js, html
+- Web có nội dung học toán, trình bày những bài toàn trong bộ sách giáo khoa lớp 6, lớp 7, lớp 8, lớp9.
+- Chia menu ra từng lớp, mỗi lớp có 2 tập tập 1 và tập hai.
+- Mỗi tập có nhiều bài nhưng trong sách giáo khoa
+- Hãy đọc tài liệu trong các thư mục SACHGIAOKHOALOP6, SACHGIAOKHOALOP7, SACHGIAOKHOALOP8, SACHGIAOKHOALOP9.
+- Làm đủ nội dung hai tập cho lớp 6, 7, 8, 9 theo mục lục của tài liệu đã cung cấp.
+- Hãy trình bày như là một thầy giáo dạy toán chuyên nghiệp cho học sinh đọc dễ hiểu
+
+## output
+- web site built bằng js, html source càng đơn giản càng tốt.
+- Mở web tĩnh trước chưa cần build
+- Màu sắc hài hòa cho lứa học sinh cấp 2.
+- Bố cục rõ ràng, nhìn vào dễ đọc, dễ hiểu.
+- cho 1 2 ví dụ cụ thể cho mỗi bài. 
+- Mỗi bài có định nghĩa ngắn, hiện ngay đầu bài; áp dụng cho cả lớp 6.
+- Ưu tiên hình minh họa, cho mở lời giảng chi tiết khi cần. Hiển thị phân số với tử ở trên, mẫu ở dưới.
+- Gộp toàn bộ website vào goc-toan.html để mở trực tiếp, không cần mạng; giữ file nguồn để cập nhật và build lại.
+- Biểu tượng máy tính cầm tay ở góc phải dưới; bấm để mở/đóng máy tính khoa học nổi, hỗ trợ bàn phím và dùng offline.
