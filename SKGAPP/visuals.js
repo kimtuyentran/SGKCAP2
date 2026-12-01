@@ -465,7 +465,178 @@
     return chapter.id;
   };
 
+  function midpointSvg() {
+    return `<svg viewBox="0 0 360 178" role="img" aria-label="AB = 6 cm; M nằm giữa A, B và AM = MB = 3 cm">
+      <path d="M40 32v-8h280v8" fill="none" stroke="${C.ink}" stroke-width="2"/>
+      ${text(180, 18, 'AB = 6 cm', 17)}
+      <line x1="40" y1="78" x2="320" y2="78" stroke="${C.ink}" stroke-width="4"/>
+      <line data-mid="left" x1="40" y1="78" x2="180" y2="78" stroke="${C.green}" stroke-width="6"/>
+      <line data-mid="right" x1="180" y1="78" x2="320" y2="78" stroke="#94520f" stroke-width="6"/>
+      <circle data-mid="halo" cx="180" cy="78" r="17" fill="none" stroke="${C.green}" stroke-width="3"/>
+      ${circle(40, 78)}${circle(320, 78)}${text(40, 104, 'A', 17)}${text(320, 104, 'B', 17)}
+      <g data-mid="point" transform="translate(180 78)"><circle r="7" fill="#fff" stroke="${C.ink}" stroke-width="3"/>
+        ${text(0, -22, 'M', 19)}</g>
+      <path data-mid="am-line" d="M40 116v8h140v-8" fill="none" stroke="${C.green}" stroke-width="2"/>
+      <path data-mid="mb-line" d="M180 146v8h140v-8" fill="none" stroke="#94520f" stroke-width="2"/>
+      <text data-mid="am-text" x="110" y="145" text-anchor="middle" fill="${C.green}" font-size="15">AM = 3 cm</text>
+      <text data-mid="mb-text" x="250" y="175" text-anchor="middle" fill="#94520f" font-size="15">MB = 3 cm</text>
+      <g data-mid="ticks" stroke="${C.ink}" stroke-width="3"><path d="M106 70l8 16M246 70l8 16"/></g>
+    </svg>`;
+  }
+
+  function midpointDefinition(lesson) {
+    if (lesson?.id !== 'v2-b35') return '';
+    return `<figure class="midpoint-demo" data-midpoint-definition aria-labelledby="midpoint-title">
+      <figcaption id="midpoint-title">Khám phá: khi nào M là trung điểm?</figcaption>
+      <div class="midpoint-screen">
+        ${midpointSvg()}
+        <div class="midpoint-measures"><strong data-mid="am-value">AM = 3 cm</strong><b data-mid="relation">=</b><strong data-mid="mb-value">MB = 3 cm</strong></div>
+        <ul class="midpoint-conditions"><li data-mid="between" data-met="true">✓ M nằm giữa A và B</li><li data-mid="equal" data-met="true">✓ AM = MB: M cách đều A và B</li></ul>
+        <p class="midpoint-verdict" data-mid="verdict" role="status" aria-live="polite">Đủ hai điều kiện: M là trung điểm AB.</p>
+        <div class="midpoint-controls">
+          <button type="button" class="secondary" data-mid="play" aria-label="Phát chuyển động của M" aria-pressed="false">Phát</button>
+          <button type="button" class="secondary" data-mid="replay">Phát lại từ A</button>
+          <label for="midpoint-position">Vị trí M trên AB (cm tính từ A)</label>
+          <input id="midpoint-position" data-mid="range" type="range" min="0" max="6" step="0.1" value="3" aria-describedby="midpoint-help" aria-valuetext="AM = 3 cm, MB = 3 cm; M là trung điểm">
+        </div>
+        <p class="midpoint-help" id="midpoint-help">Kéo thanh hoặc dùng phím mũi tên; Home về A, End về B. Mỗi bước 0,1 cm. Chuyển động dừng để quan sát ở giữa, rồi kết thúc tại trung điểm.</p>
+        <p class="midpoint-help" data-mid="motion-note" hidden>Đã giảm chuyển động: hình đứng yên. Em vẫn có thể dùng thanh vị trí để khám phá.</p>
+      </div>
+      <div class="midpoint-print">${midpointSvg()}<p>✓ M nằm giữa A và B. ✓ AM = MB = 3 cm.<br>Đủ hai điều kiện: M là trung điểm AB.</p></div>
+      <p class="midpoint-rule">${math.html('Khi M là trung điểm: AM = MB = AB/2 = 3 cm.')}<br>Chỉ nằm giữa chưa đủ; chỉ cách đều nhưng không nằm trên đoạn AB cũng chưa đủ.</p>
+    </figure>`;
+  }
+
+  function mountMidpointDefinition(container) {
+    const root = container.querySelector('[data-midpoint-definition]');
+    if (!root) return () => {};
+    const screen = root.querySelector('.midpoint-screen');
+    const get = name => screen.querySelector(`[data-mid="${name}"]`);
+    const range = get('range'), play = get('play'), replay = get('replay');
+    const image = screen.querySelector('svg');
+    const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let position = 30, elapsed = 0, lastTime = null, frame = null;
+    let playing = false, printing = false, away = false, disposed = false;
+    let lastVerdict = '';
+    const listeners = [];
+    const listen = (target, type, handler) => {
+      target.addEventListener(type, handler);
+      listeners.push(() => target.removeEventListener(type, handler));
+    };
+    const cm = units => (units / 10).toLocaleString('vi-VN', { maximumFractionDigits: 1 });
+
+    function draw(units) {
+      position = Math.max(0, Math.min(60, Math.round(units)));
+      const x = 40 + position * 280 / 60;
+      const between = position > 0 && position < 60, equal = position === 30;
+      const am = `AM = ${cm(position)} cm`, mb = `MB = ${cm(60 - position)} cm`;
+      get('point').setAttribute('transform', `translate(${x} 78)`);
+      get('left').setAttribute('x2', x);
+      get('right').setAttribute('x1', x);
+      get('am-line').setAttribute('d', `M40 116v8h${x - 40}v-8`);
+      get('mb-line').setAttribute('d', `M${x} 146v8h${320 - x}v-8`);
+      // Separate measurement rows keep even short segments' labels readable.
+      get('am-text').setAttribute('x', Math.max(95, (40 + x) / 2));
+      get('mb-text').setAttribute('x', Math.min(265, (x + 320) / 2));
+      get('am-text').textContent = get('am-value').textContent = am;
+      get('mb-text').textContent = get('mb-value').textContent = mb;
+      get('relation').textContent = equal ? '=' : '≠';
+      get('between').textContent = between ? '✓ M nằm giữa A và B' : '✗ M trùng đầu mút, không nằm giữa A và B';
+      get('equal').textContent = equal ? '✓ AM = MB: M cách đều A và B' : '✗ AM ≠ MB: M chưa cách đều A và B';
+      get('between').dataset.met = String(between);
+      get('equal').dataset.met = String(equal);
+      root.dataset.midpoint = String(equal && between);
+      get('halo').setAttribute('display', equal ? 'inline' : 'none');
+      get('ticks').setAttribute('display', equal ? 'inline' : 'none');
+      const verdict = equal && between ? 'Đủ hai điều kiện: M là trung điểm AB.' : 'Chưa đủ hai điều kiện: M không là trung điểm AB.';
+      if (verdict !== lastVerdict) {
+        get('verdict').textContent = verdict;
+        lastVerdict = verdict;
+      }
+      range.value = String(position / 10);
+      range.setAttribute('aria-valuetext', `${am}, ${mb}; ${verdict}`);
+      image.setAttribute('aria-label', `AB = 6 cm; ${am}; ${mb}. ${get('between').textContent}. ${verdict}`);
+    }
+
+    function cancelFrame() {
+      if (frame !== null) window.cancelAnimationFrame(frame);
+      frame = null;
+      lastTime = null;
+    }
+    function sync() {
+      cancelFrame();
+      play.disabled = motion.matches;
+      get('motion-note').hidden = !motion.matches;
+      replay.textContent = motion.matches ? 'Về trung điểm' : 'Phát lại từ A';
+      play.textContent = playing ? 'Tạm dừng' : 'Phát';
+      play.setAttribute('aria-label', playing ? 'Tạm dừng chuyển động của M' : 'Phát chuyển động của M');
+      play.setAttribute('aria-pressed', String(playing));
+      if (playing && !motion.matches && !document.hidden && !printing && !away && !disposed) {
+        frame = window.requestAnimationFrame(tick);
+      }
+    }
+    // A → midpoint (hold) → B → midpoint (hold); finish on the definition.
+    function tick(time) {
+      frame = null;
+      if (lastTime !== null) elapsed += Math.min(100, Math.max(0, time - lastTime));
+      lastTime = time;
+      const units = elapsed < 3000 ? elapsed / 100 :
+        elapsed < 4500 ? 30 :
+        elapsed < 7500 ? 30 + (elapsed - 4500) / 100 :
+        elapsed < 10500 ? 60 - (elapsed - 7500) / 100 : 30;
+      draw(units);
+      if (elapsed >= 12000) {
+        playing = false;
+        sync();
+      } else {
+        frame = window.requestAnimationFrame(tick);
+      }
+    }
+    function restart() {
+      elapsed = 0;
+      playing = !motion.matches;
+      draw(motion.matches ? 30 : 0);
+      sync();
+    }
+    const forwardTime = () => position <= 30 ? position * 100 : 4500 + (position - 30) * 100;
+    listen(play, 'click', () => {
+      if (motion.matches) return;
+      if (playing) playing = false;
+      else {
+        // Continue forward from the explored position, without jumping M.
+        if (elapsed >= 12000) elapsed = forwardTime();
+        playing = true;
+      }
+      sync();
+    });
+    listen(replay, 'click', restart);
+    listen(range, 'input', () => {
+      playing = false;
+      draw(Number(range.value) * 10);
+      elapsed = forwardTime();
+      sync();
+    });
+    listen(document, 'visibilitychange', sync);
+    listen(window, 'beforeprint', () => { printing = true; sync(); });
+    listen(window, 'afterprint', () => { printing = false; sync(); });
+    listen(window, 'pagehide', () => { away = true; sync(); });
+    listen(window, 'pageshow', () => { away = false; sync(); });
+    listen(motion, 'change', () => {
+      if (motion.matches) { playing = false; draw(30); elapsed = 12000; }
+      sync();
+    });
+    restart();
+    return () => {
+      disposed = true;
+      playing = false;
+      cancelFrame();
+      listeners.forEach(remove => remove());
+    };
+  }
+
   window.MathVisuals = {
+    definition: midpointDefinition,
+    mountDefinition: mountMidpointDefinition,
     lesson: function (lesson, chapter) {
       const chapterId = requireChapter(chapter);
       if (!lesson || typeof lesson.id !== 'string') throw new Error('MathVisuals: cấu trúc bài không hợp lệ.');

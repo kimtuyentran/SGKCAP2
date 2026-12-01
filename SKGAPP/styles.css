@@ -118,6 +118,41 @@ h1{font-size:clamp(27px,3vw,43px);line-height:1.25;letter-spacing:-1px;margin:16
 .lesson-definition{background:var(--mint);border-left:4px solid var(--green);border-radius:0 12px 12px 0;padding:15px 20px;margin:0 0 24px}
 .lesson-definition>span{font-size:10px;font-weight:750;letter-spacing:1px;color:var(--green)}
 .lesson-definition p{font-size:15px;line-height:1.8;margin:5px 0 0;overflow-wrap:anywhere}
+.midpoint-demo{margin:14px 0 0;padding:14px;background:white;border:1px solid var(--line);border-radius:12px;color:var(--ink)}
+.midpoint-demo figcaption{font-size:15px;font-weight:700}
+.midpoint-demo svg{display:block;width:100%;max-width:460px;height:auto;margin:12px auto;font-family:"Segoe UI",Arial,sans-serif}
+.midpoint-measures{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:12px;padding:10px;border:2px solid #c2ccd0;border-radius:9px}
+.midpoint-measures strong:first-child{color:var(--green)}
+.midpoint-measures strong:last-child{color:#94520f}
+.midpoint-measures b{font-size:24px}
+.midpoint-demo[data-midpoint="true"] .midpoint-measures{border-color:var(--green);background:var(--mint)}
+.midpoint-conditions{list-style:none;padding:0;margin:12px 0;display:grid;gap:6px;font-size:14px}
+.midpoint-conditions li{padding:6px 9px;border-left:3px solid #94520f;background:#fff3e2}
+.midpoint-conditions li[data-met="true"]{border-color:var(--green);background:var(--mint)}
+.lesson-definition .midpoint-verdict{font-weight:700;font-size:14px;min-height:2.8em}
+.midpoint-controls{display:flex;flex-wrap:wrap;gap:10px;margin-top:10px}
+.midpoint-controls button{min-height:44px}
+.midpoint-controls label{flex-basis:100%;font-size:13px;font-weight:650}
+.midpoint-controls input{width:100%;min-width:0;min-height:44px;margin:0;accent-color:var(--green)}
+.lesson-definition .midpoint-help,.lesson-definition .midpoint-rule{font-size:12px;line-height:1.6;margin-top:10px}
+.midpoint-rule{border-top:1px solid var(--line);padding-top:10px}
+.midpoint-print{display:none}
+.geometry-definition{margin:14px 0 0;padding:14px;background:white;border:1px solid var(--line);border-radius:12px;color:var(--ink);min-width:0}
+.geometry-definition figcaption{font-size:15px;font-weight:700}
+.geometry-definition svg{display:block;width:100%;max-width:520px;height:auto;margin:10px auto;font-family:"Segoe UI",Arial,sans-serif}
+.lesson-definition .geometry-definition-screen>p:first-of-type{font-size:14px;min-height:3.6em}
+.geometry-definition-controls{display:flex;flex-wrap:wrap;gap:10px;margin-top:10px}
+.geometry-definition-controls button{min-height:44px}
+.geometry-definition-controls button:disabled{opacity:.65;cursor:default}
+.geometry-definition-controls label{flex-basis:100%;font-size:13px;font-weight:650}
+.geometry-definition-controls input{width:100%;min-width:0;min-height:44px;margin:0;accent-color:var(--green)}
+.lesson-definition .geometry-definition-help{font-size:12px;line-height:1.6;margin-top:10px}
+.geometry-definition-status{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.geometry-definition-print{display:none}
+@media(max-width:520px){.geometry-definition{padding:10px}.lesson-definition:has(.geometry-definition){padding:12px}}
+@media print{.geometry-definition{break-inside:avoid;background:white;border-color:#bbb}.geometry-definition-screen{display:none!important}.geometry-definition-print{display:block}.geometry-definition svg{max-width:380px}}
+@media(max-width:520px){.midpoint-demo{padding:10px}.midpoint-measures{gap:8px;font-size:13px}.lesson-definition:has(.midpoint-demo){padding:12px}}
+@media print{.midpoint-demo{break-inside:avoid;background:white;border-color:#bbb}.midpoint-screen{display:none!important}.midpoint-print{display:block}.midpoint-demo svg{max-width:380px}}
 .visual-lesson h2{font-size:21px;margin:0 0 16px;display:flex;align-items:center;gap:11px}
 .visual-board{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
 .visual-panel{margin:0;padding:20px 16px 15px;background:white;border:1px solid var(--line);border-radius:17px;overflow:hidden}

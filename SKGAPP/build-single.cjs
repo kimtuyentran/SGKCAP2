@@ -10,15 +10,20 @@ const replaceOnce = (html, target, replacement) => {
 };
 
 let html = read("index.html");
-const css = read("styles.css");
-if (/<\/style\b/i.test(css)) {
-  throw new Error("The stylesheet contains a closing style tag.");
+for (const name of ["styles.css", "calculator.css"]) {
+  const css = read(name);
+  if (/<\/style\b/i.test(css)) {
+    throw new Error(`${name} contains a closing style tag.`);
+  }
+  html = replaceOnce(html, `<link rel="stylesheet" href="${name}">`, `<style>\n${css}\n</style>`);
 }
-html = replaceOnce(html, '<link rel="stylesheet" href="styles.css">', `<style>\n${css}\n</style>`);
 
 const scripts = [
   "data-volume1.js", "data-volume2.js", "data-grade7.js", "data-grade8.js", "data-grade9.js",
-  "math-format.js", "visuals.js", "visuals-grade7.js", "visuals-grade8.js", "visuals-grade9.js", "app.js", "calculator.js"
+  "math-format.js", "visuals.js", "visuals-grade7.js", "visuals-grade8.js", "visuals-grade9.js",
+  "geometry-definitions.js", "geometry-definitions-grade6.js", "geometry-definitions-grade7.js",
+  "geometry-definitions-grade8.js", "geometry-definitions-grade9.js", "app.js",
+  "calculator-engine.js", "calculator-modes.js", "calculator-reference.js", "calculator.js"
 ].map(name => {
   const source = read(name);
   if (/<\/script\b/i.test(source)) {

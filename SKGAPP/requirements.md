@@ -19,3 +19,5 @@
 - Ưu tiên hình minh họa, cho mở lời giảng chi tiết khi cần. Hiển thị phân số với tử ở trên, mẫu ở dưới.
 - Gộp toàn bộ website vào goc-toan.html để mở trực tiếp, không cần mạng; giữ file nguồn để cập nhật và build lại.
 - Biểu tượng máy tính cầm tay ở góc phải dưới; bấm để mở/đóng máy tính khoa học nổi, hỗ trợ bàn phím và dùng offline.
+- Máy tính mô phỏng bố cục fx-570VN PLUS: SHIFT/ALPHA, bộ nhớ, COMP, CMPLX, STAT, BASE-N, EQN, MATRIX, TABLE, VECTOR, INEQ, RATIO và DIST; VERIFY là chức năng bổ sung trên web. Các bảng nhập nằm dưới bàn phím, cuộn trong máy để sử dụng. Đối số hàm ngăn bằng `;`, ví dụ `log(2;8)`; dấu phẩy dùng cho số thập phân.
+- Phép tính dùng số dấu phẩy động và thuật toán gần đúng trên trình duyệt, không phải ROM Casio; không bảo đảm mọi quy tắc làm tròn của máy thật. Giữ các tệp `calculator*.js` và `calculator.css` khi mở bản nguồn `index.html`; chạy `node build-single.cjs` để cập nhật bản offline `goc-toan.html`.

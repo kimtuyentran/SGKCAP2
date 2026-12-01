@@ -5,6 +5,8 @@
   const visualLibraries = { 6: window.MathVisuals, ...window.MATH_VISUAL_GRADES };
   const math = window.MathFormat;
   if (!math) throw new Error("Chưa nạp được định dạng phân số. Hãy giữ math-format.js cùng thư mục với index.html.");
+  const geometryDefinitions = window.GeometryDefinitions;
+  if (!geometryDefinitions) throw new Error("Chưa nạp được geometry-definitions.js.");
   const format = value => math.html(value);
   const content = document.getElementById("content");
   const search = document.getElementById("search");
@@ -13,6 +15,7 @@
   const answers = new Map();
   let completed = new Set();
   let route = { grade: 6, volume: 1, lessonId: "" };
+  let disposeDefinition = () => {};
   const currentBook = () => books[route.grade]?.[route.volume];
   const currentVisuals = () => {
     const library = visualLibraries[route.grade];
@@ -123,9 +126,13 @@
     if (typeof lesson.definition !== "string" || !lesson.definition.trim()) {
       throw new Error(`Bài ${lesson.id} chưa có định nghĩa ngắn.`);
     }
+    const midpointPilot = route.grade === 6 && lesson.id === "v2-b35";
+    const definitionVisual = midpointPilot
+      ? currentVisuals().definition(lesson)
+      : geometryDefinitions.render(route.grade, lesson) || currentVisuals().definition?.(lesson) || "";
     content.innerHTML = `<div class="breadcrumb"><a href="${url(route.grade, route.volume)}">Toán ${route.grade} · Tập ${route.volume}</a><span>/</span>${escape(chapter.title)}</div>
       <article><header class="lesson-header"><span class="tag">${lesson.kind === "review" ? "ÔN TẬP" : lesson.kind === "activity" ? "THỰC HÀNH" : `BÀI ${lesson.number}`}</span><h1>${escape(lesson.title)}</h1><div class="lesson-meta"><span>SGK · Trang ${lesson.page}</span><span>·</span><span>2 ví dụ</span></div></header>
-      <section class="lesson-definition" aria-label="Định nghĩa ngắn"><span>ĐỊNH NGHĨA NGẮN</span><p>${format(lesson.definition)}</p></section>
+      <section class="lesson-definition" aria-label="Định nghĩa ngắn"><span>ĐỊNH NGHĨA NGẮN</span><p>${format(lesson.definition)}</p>${definitionVisual}</section>
       <section class="visual-lesson"><h2><span class="step-number">01</span> Nhìn hình, hiểu bài</h2>${currentVisuals().lesson(lesson, chapter)}</section>
       ${lesson.theory.some(concept => concept.formula) ? `<div class="key-formulas" aria-label="Công thức cần nhớ">${lesson.theory.filter(concept => concept.formula).map(concept => `<div><small>${escape(concept.title)}</small><div class="formula">${format(concept.formula)}</div></div>`).join("")}</div>` : ""}
       <details class="lesson-notes"><summary>Lời giảng & quy tắc <span>Mở xem chi tiết</span></summary><div class="notes-body"><p class="intro">${format(lesson.intro)}</p><section class="goals"><h2>Mục tiêu</h2><ul>${lesson.goals.map(goal => `<li>${format(goal)}</li>`).join("")}</ul></section>${lesson.theory.map(concept => `<div class="concept"><h3>${escape(concept.title)}</h3><p>${format(concept.text)}</p>${concept.formula ? `<div class="formula">${format(concept.formula)}</div>` : ""}</div>`).join("")}<aside class="tip"><h2>Đừng nhầm nhé</h2>${format(lesson.tip)}</aside></div></details>
@@ -133,6 +140,9 @@
       <section class="lesson-section quiz"><h2><span class="step-number">03</span> Chọn đáp án</h2><p class="quiz-question">${format(lesson.quiz.question)}</p><div class="quiz-options">${lesson.quiz.options.map((option, optionIndex) => `<button class="quiz-option" data-answer="${optionIndex}" aria-pressed="false"><span class="choice-letter">${String.fromCharCode(65 + optionIndex)}</span><span class="choice-value">${format(option)}</span></button>`).join("")}</div><div id="quiz-feedback" role="status" hidden></div></section>
       <div class="lesson-actions"><button class="primary" data-action="complete">${completed.has(lesson.id) ? "✓ Đã học bài này · Bỏ đánh dấu" : "✓ Đánh dấu đã học bài này"}</button><button class="print-button" data-action="print">In bài học / Lưu PDF</button></div>
       <nav class="page-nav" aria-label="Bài trước và bài sau">${index > 0 ? `<a href="${url(route.grade, route.volume, lessons[index - 1].id)}"><small>← BÀI TRƯỚC</small>${escape(label(lessons[index - 1]))}</a>` : ""}${index < lessons.length - 1 ? `<a href="${url(route.grade, route.volume, lessons[index + 1].id)}"><small>BÀI TIẾP THEO →</small>${escape(label(lessons[index + 1]))}</a>` : `<a href="${url(route.grade, route.volume === 1 ? 2 : 1)}"><small>${route.volume === 1 ? "SANG TẬP 2" : "ÔN LẠI TẬP 1"} →</small>Tiếp tục hành trình học toán</a>`}</nav></article>`;
+    const disposeGeometry = geometryDefinitions.mount(content);
+    const disposeExisting = currentVisuals().mountDefinition?.(content) || (() => {});
+    disposeDefinition = () => { disposeGeometry(); disposeExisting(); };
     if (answers.has(lesson.id)) showAnswer(lesson, answers.get(lesson.id));
   }
 
@@ -150,6 +160,8 @@
   }
 
   function render() {
+    disposeDefinition();
+    disposeDefinition = () => {};
     const book = currentBook();
     renderNavigation(book);
     if (!book) renderUnavailable();

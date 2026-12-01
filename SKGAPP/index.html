@@ -7,6 +7,7 @@
   <meta name="description" content="Học Toán lớp 6, 7, 8, 9 theo hai tập Kết nối tri thức: định nghĩa ngắn, hình minh họa, ví dụ giải từng bước và câu hỏi tự luyện.">
   <title>Góc Toán · Học từng bước, hiểu thật sâu</title>
   <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="calculator.css">
   <script defer src="data-volume1.js"></script>
   <script defer src="data-volume2.js"></script>
   <script defer src="data-grade7.js"></script>
@@ -17,7 +18,15 @@
   <script defer src="visuals-grade7.js"></script>
   <script defer src="visuals-grade8.js"></script>
   <script defer src="visuals-grade9.js"></script>
+  <script defer src="geometry-definitions.js"></script>
+  <script defer src="geometry-definitions-grade6.js"></script>
+  <script defer src="geometry-definitions-grade7.js"></script>
+  <script defer src="geometry-definitions-grade8.js"></script>
+  <script defer src="geometry-definitions-grade9.js"></script>
   <script defer src="app.js"></script>
+  <script defer src="calculator-engine.js"></script>
+  <script defer src="calculator-modes.js"></script>
+  <script defer src="calculator-reference.js"></script>
   <script defer src="calculator.js"></script>
 </head>
 <body>
@@ -46,56 +55,41 @@
     <svg viewBox="0 0 32 40" width="28" height="35" fill="none" aria-hidden="true"><rect x="3" y="2" width="26" height="36" rx="5" stroke="currentColor" stroke-width="2"/><rect x="7" y="7" width="18" height="8" rx="2" fill="currentColor" opacity=".3"/><path d="M8 21h2m5 0h2m5 0h2M8 27h2m5 0h2M8 33h2m5 0h2M23 27v6" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>
   </button>
   <section id="calculator-panel" class="calculator-panel" role="dialog" aria-modal="false" aria-labelledby="calculator-title" aria-describedby="calculator-hint" tabindex="-1" hidden>
-    <div class="calculator-header">
-      <div><span class="calculator-eyebrow">GÓC TOÁN</span><h2 id="calculator-title">Máy tính khoa học</h2></div>
-      <button id="calculator-close" class="calculator-close" type="button" aria-label="Đóng máy tính" title="Đóng máy tính">×</button>
+    <div class="fx-body">
+      <div class="fx-brand"><strong>CASIO</strong><h2 id="calculator-title">fx-570VN PLUS</h2><button id="calculator-close" type="button" aria-label="Đóng máy tính">×</button></div>
+      <div class="fx-model"><em>NATURAL-V.P.A.M.</em><span>2nd edition</span></div>
+      <div class="calculator-display">
+        <div id="calculator-indicators" class="fx-indicators" aria-live="polite"></div>
+        <input id="calculator-expression" type="text" inputmode="text" maxlength="512" aria-label="Biểu thức cần tính" placeholder="0" autocomplete="off" spellcheck="false">
+        <output id="calculator-result" aria-live="polite" aria-label="Kết quả">0</output>
+        <div id="calculator-error" class="calculator-error" role="alert" hidden></div>
+      </div>
+      <div class="fx-controls">
+        <button type="button" data-fx="shift" class="fx-shift"><small>SHIFT</small>●</button>
+        <button type="button" data-fx="alpha" class="fx-alpha"><small>ALPHA</small>●</button>
+        <div class="fx-replay" role="group" aria-label="REPLAY: lịch sử và con trỏ">
+          <button type="button" data-fx="up" aria-label="Biểu thức trước">▲</button>
+          <button type="button" data-fx="left" aria-label="Con trỏ sang trái">◀</button>
+          <span>REPLAY</span>
+          <button type="button" data-fx="right" aria-label="Con trỏ sang phải">▶</button>
+          <button type="button" data-fx="down" aria-label="Biểu thức sau">▼</button>
+        </div>
+        <button id="calculator-mode" type="button" data-fx="mode"><small>MODE <b>SETUP</b></small>●</button>
+        <button type="button" data-fx="on"><small>ON</small>●</button>
+      </div>
+      <div id="calculator-keys" class="fx-keypad" aria-label="Bàn phím máy tính"></div>
+      <div class="fx-tools">
+        <button type="button" data-fx="catalog">CATALOG</button>
+        <button type="button" data-fx="help">Hướng dẫn</button>
+      </div>
+      <p id="calculator-hint" class="calculator-hint">Enter = tính · Esc = đóng menu / máy<br>Đối số hàm ngăn bằng ; (dấu phẩy là thập phân).</p>
+      <p class="fx-disclaimer">Mô phỏng trên web · không phải sản phẩm Casio chính hãng</p>
     </div>
-    <div class="calculator-display">
-      <input id="calculator-expression" type="text" inputmode="decimal" maxlength="512" aria-label="Biểu thức cần tính" placeholder="0" autocomplete="off" spellcheck="false">
-      <output id="calculator-result" aria-live="polite" aria-label="Kết quả">0</output>
-      <div id="calculator-error" class="calculator-error" role="status" hidden></div>
-    </div>
-    <p id="calculator-hint" class="calculator-hint">Enter = kết quả · Esc = đóng</p>
-    <div id="calculator-keys" class="calculator-keys">
-      <button id="calculator-mode" type="button" data-calc-action="mode" aria-pressed="false" aria-label="Chuyển đơn vị góc độ hoặc radian" title="Đơn vị góc: độ (DEG)">DEG</button>
-      <button type="button" data-calc-insert="sin(" aria-label="Sin">sin</button>
-      <button type="button" data-calc-insert="cos(" aria-label="Cosin">cos</button>
-      <button type="button" data-calc-insert="tan(" aria-label="Tang">tan</button>
-      <button type="button" data-calc-insert="π" aria-label="Số pi">π</button>
-      <button type="button" data-calc-insert="^2" aria-label="Bình phương">x²</button>
-      <button type="button" data-calc-insert="^" aria-label="Lũy thừa">xʸ</button>
-      <button type="button" data-calc-insert="√(" aria-label="Căn bậc hai">√</button>
-      <button type="button" data-calc-insert="cbrt(" aria-label="Căn bậc ba">∛</button>
-      <button type="button" data-calc-action="inverse" aria-label="Nghịch đảo">1/x</button>
-      <button type="button" data-calc-insert="(" aria-label="Mở ngoặc">(</button>
-      <button type="button" data-calc-insert=")" aria-label="Đóng ngoặc">)</button>
-      <button type="button" data-calc-action="sign" aria-label="Đổi dấu">±</button>
-      <button type="button" data-calc-insert="%" aria-label="Phần trăm">%</button>
-      <button type="button" data-calc-insert="Ans" aria-label="Kết quả trước">Ans</button>
-      <button class="calculator-key-clear" type="button" data-calc-action="clear" aria-label="Xóa biểu thức">AC</button>
-      <button class="calculator-key-clear" type="button" data-calc-action="delete" aria-label="Xóa ký tự">DEL</button>
-      <button type="button" data-calc-insert="ln(" aria-label="Logarit tự nhiên">ln</button>
-      <button type="button" data-calc-insert="log(" aria-label="Logarit cơ số mười">log</button>
-      <button class="calculator-key-operator" type="button" data-calc-insert="÷" aria-label="Chia">÷</button>
-      <button class="calculator-key-number" type="button" data-calc-insert="7">7</button>
-      <button class="calculator-key-number" type="button" data-calc-insert="8">8</button>
-      <button class="calculator-key-number" type="button" data-calc-insert="9">9</button>
-      <button class="calculator-key-operator" type="button" data-calc-insert="×" aria-label="Nhân">×</button>
-      <button type="button" data-calc-insert="×10^" aria-label="Nhân với mười mũ">×10ˣ</button>
-      <button class="calculator-key-number" type="button" data-calc-insert="4">4</button>
-      <button class="calculator-key-number" type="button" data-calc-insert="5">5</button>
-      <button class="calculator-key-number" type="button" data-calc-insert="6">6</button>
-      <button class="calculator-key-operator" type="button" data-calc-insert="−" aria-label="Trừ">−</button>
-      <button type="button" data-calc-insert="e" aria-label="Hằng số e">e</button>
-      <button class="calculator-key-number" type="button" data-calc-insert="1">1</button>
-      <button class="calculator-key-number" type="button" data-calc-insert="2">2</button>
-      <button class="calculator-key-number" type="button" data-calc-insert="3">3</button>
-      <button class="calculator-key-operator" type="button" data-calc-insert="+" aria-label="Cộng">+</button>
-      <button type="button" data-calc-insert="^3" aria-label="Lập phương">x³</button>
-      <button class="calculator-key-number calculator-key-wide" type="button" data-calc-insert="0">0</button>
-      <button class="calculator-key-number" type="button" data-calc-insert="," aria-label="Dấu thập phân">,</button>
-      <button class="calculator-key-equals calculator-key-wide" type="button" data-calc-action="equals" aria-label="Tính kết quả">=</button>
-    </div>
+    <section id="calculator-workbench" class="fx-workbench" aria-label="Bảng thao tác chế độ" hidden></section>
+    <section id="calculator-menu" class="fx-menu" role="dialog" aria-modal="false" aria-labelledby="calculator-menu-title" hidden>
+      <header><h3 id="calculator-menu-title">MODE</h3><button type="button" data-fx="menu-close" aria-label="Đóng menu">×</button></header>
+      <div id="calculator-menu-content"></div>
+    </section>
   </section>
   <noscript><p class="notice">Em cần bật JavaScript trong trình duyệt để xem mục lục và bài học.</p></noscript>
 </body>
