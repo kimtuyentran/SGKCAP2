@@ -259,8 +259,8 @@
     function showMenu(title, html) {
       menuReturn = target(); $('menu-title').textContent = title;
       menuContent.innerHTML = html; menu.hidden = false;
+      menu.scrollTop = 0;
       menu.querySelector('button, input, select, textarea').focus();
-      menu.scrollIntoView({ block: 'nearest' });
     }
     function showPanel(open) {
       panel.hidden = !open; $('toggle').setAttribute('aria-expanded', String(open));
@@ -280,7 +280,17 @@
     }
     function work(title, html) {
       saveWorkbench();
-      bench.innerHTML = `<h3>${escape(title)}</h3>${html}`; bench.hidden = false;
+      bench.innerHTML = `<header><h3>${escape(title)}</h3><button type="button" data-fx="workbench-close" aria-label="Thu bảng, trở về bàn phím">Bàn phím ↓</button></header>${html}`;
+      bench.hidden = false;
+      bench.scrollTop = 0;
+      $('workbench-toggle').hidden = false;
+      $('workbench-toggle').setAttribute('aria-expanded', 'true');
+    }
+    function hideWorkbench() {
+      bench.hidden = true;
+      $('workbench-toggle').setAttribute('aria-expanded', 'false');
+      activeField = input; activeForm = null;
+      input.focus();
     }
     function saveWorkbench() {
       const current = bench.querySelector('form');
@@ -337,7 +347,8 @@
       indicators();
       if (mode === 'COMP') {
         saveWorkbench();
-        bench.hidden = true;
+        hideWorkbench();
+        $('workbench-toggle').hidden = true;
         return;
       }
       if (mode === 'CMPLX') {
@@ -619,7 +630,17 @@
     }
     function action(name) {
       if (name === 'menu-close') { closeMenu(); return; }
+      if (name === 'workbench-close') { hideWorkbench(); return; }
       if (name !== 'on') requirePower();
+      if (name === 'workbench') {
+        if (!bench.hidden) hideWorkbench();
+        else {
+          bench.hidden = false;
+          $('workbench-toggle').setAttribute('aria-expanded', 'true');
+          bench.querySelector('input, select, textarea, button').focus();
+        }
+        return;
+      }
       if (name === 'shift') { shift = !shift; alpha = false; indicators(); return; }
       if (name === 'alpha') { alpha = !alpha; shift = false; indicators(); return; }
       const shifted = shift;
@@ -627,7 +648,7 @@
       if (name === 'on') {
         saveWorkbench();
         off = false; input.readOnly = false; panel.dataset.off = 'false'; mode = 'COMP'; input.value = ''; selection = [0, 0];
-        last = 0; evaluated = false; menu.hidden = true; bench.hidden = true; clearError(); indicators(); renderResult(); input.focus(); return;
+        last = 0; evaluated = false; menu.hidden = true; hideWorkbench(); $('workbench-toggle').hidden = true; clearError(); indicators(); renderResult(); input.focus(); return;
       }
       if (name === 'mode') { if (shifted) setupMenu(); else modeMenu(); }
       else if (name === 'setup') setupMenu();

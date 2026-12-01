@@ -265,33 +265,33 @@ h1{font-size:clamp(27px,3vw,43px);line-height:1.25;letter-spacing:-1px;margin:16
 </style>
   <style>
 /* Scoped shell: the geometry application and its stylesheet remain untouched. */
-#calculator-panel{width:342px;max-width:calc(100vw - 24px);padding:0;border:1px solid #6a727a;border-radius:32px 32px 45px 45px;background:#c5c8ca;color:#222a32;line-height:1.3;isolation:isolate;scrollbar-width:thin}
+#calculator-panel{--fx-top:max(8px,env(safe-area-inset-top));--fx-bottom:max(8px,env(safe-area-inset-bottom));right:max(8px,env(safe-area-inset-right));bottom:var(--fx-bottom);z-index:32;width:342px;max-width:calc(100vw - max(8px,env(safe-area-inset-left)) - max(8px,env(safe-area-inset-right)));height:calc(100vh - var(--fx-top) - var(--fx-bottom));height:calc(100dvh - var(--fx-top) - var(--fx-bottom));max-height:none;overflow:hidden;padding:0;border:1px solid #6a727a;border-radius:32px 32px 28px 28px;background:#c5c8ca;color:#222a32;line-height:1.3;isolation:isolate}
 #calculator-panel[hidden],#calculator-panel [hidden]{display:none!important}
 #calculator-panel *{box-sizing:border-box}
 #calculator-panel button,#calculator-panel input,#calculator-panel select,#calculator-panel textarea{font-family:Arial,sans-serif}
 #calculator-panel button{cursor:pointer}
 #calculator-panel button:focus-visible,#calculator-panel input:focus-visible,#calculator-panel select:focus-visible,#calculator-panel textarea:focus-visible{outline:3px solid #077c97;outline-offset:2px}
-.fx-body{padding:18px 15px 12px;border-radius:31px 31px 44px 44px;background:linear-gradient(100deg,#979da4 0%,#ebebea 9%,#d6d8d8 45%,#f6f5f0 80%,#9aa1a8 100%);box-shadow:inset 4px 0 3px #fff8,inset -5px 0 3px #5557}
+.fx-body{height:100%;min-height:0;display:grid;grid-template-rows:28px 14px 100px 70px minmax(0,1fr) 30px auto auto;gap:6px;padding:12px 14px;border-radius:31px 31px 27px 27px;background:linear-gradient(100deg,#979da4 0%,#ebebea 9%,#d6d8d8 45%,#f6f5f0 80%,#9aa1a8 100%);box-shadow:inset 4px 0 3px #fff8,inset -5px 0 3px #5557}
 .fx-brand{display:flex;align-items:center;gap:7px}
 .fx-brand strong{font-size:20px;letter-spacing:1px}
 #calculator-title{flex:1;margin:0;text-align:right;font:italic 14px Georgia,serif;color:#323a3e}
 #calculator-close{width:28px;height:28px;padding:0;border:0;border-radius:50%;background:#bdc0c1;color:#363d44;font-size:22px}
-.fx-model{display:flex;justify-content:space-between;margin:12px 8px 9px;font-size:11px;font-weight:bold;letter-spacing:1px}
+.fx-model{display:flex;justify-content:space-between;margin:0 8px;font-size:11px;font-weight:bold;letter-spacing:1px}
 .fx-model span{font-size:9px;letter-spacing:0;color:#777}
-#calculator-panel .calculator-display{padding:7px 9px 9px;border:7px solid #979e9c;border-radius:8px;background:#b6c2a7;color:#24372c;box-shadow:inset 0 3px 8px #29332955;min-height:110px}
+#calculator-panel .calculator-display{position:relative;min-width:0;padding:5px 9px;border:6px solid #979e9c;border-radius:8px;background:#b6c2a7;color:#24372c;box-shadow:inset 0 3px 8px #29332955;min-height:0}
 .fx-indicators{display:flex;flex-wrap:wrap;gap:4px;font:9px Consolas,monospace;min-height:15px}
 .fx-indicators span{padding:1px 2px;border:1px solid transparent}
 .fx-indicators .fx-active{border-color:currentColor;font-weight:bold}
-#calculator-panel .calculator-display input{font-size:18px;text-align:left;min-height:30px}
-#calculator-panel .calculator-display output{font-size:25px;min-height:39px;padding-top:3px}
-#calculator-panel .calculator-error{font-size:12px;white-space:normal}
-.fx-controls{display:grid;grid-template-columns:37px 37px 80px 44px 37px;gap:5px;justify-content:space-between;align-items:center;margin:17px 0 10px;height:76px}
+#calculator-panel .calculator-display input{font-size:18px;text-align:left;min-height:28px}
+#calculator-panel .calculator-display output{font-size:25px;min-height:32px;padding-top:0}
+#calculator-panel .calculator-error{position:absolute;left:0;right:0;top:100%;z-index:3;max-height:70px;overflow:auto;margin:0;padding:5px;background:#e4ebde;border:1px solid #979e9c;font-size:12px;white-space:normal}
+.fx-controls{display:grid;grid-template-columns:37px 37px 80px 44px 37px;gap:5px;justify-content:space-between;align-items:center;margin:0;height:100%}
 .fx-controls>button{position:relative;height:28px;margin-top:14px;padding:0;border:1px solid #455360;border-radius:50%;background:linear-gradient(#a9b3bc,#73838f);color:transparent;box-shadow:0 2px 1px #4b5357}
 .fx-controls small{position:absolute;bottom:32px;left:50%;transform:translateX(-50%);white-space:nowrap;color:#343d44;font-size:8px;font-weight:bold}
 .fx-controls small b,.fx-controls .fx-shift small{color:#a27b06}
 .fx-controls .fx-alpha small{color:#a92538}
 .fx-controls button[aria-pressed="true"]{outline:2px solid #ac8512}
-.fx-replay{display:grid;grid-template-columns:1fr 1fr 1fr;grid-template-rows:24px 26px 24px;border:2px solid #536575;border-radius:50%;background:radial-gradient(#b3bec8,#8294a4);box-shadow:0 2px 2px #5c646a;overflow:hidden}
+.fx-replay{display:grid;grid-template-columns:1fr 1fr 1fr;grid-template-rows:20px 24px 20px;border:2px solid #536575;border-radius:50%;background:radial-gradient(#b3bec8,#8294a4);box-shadow:0 2px 2px #5c646a;overflow:hidden}
 .fx-replay button{border:0;background:transparent;font-size:10px;color:#3d5262;padding:0;min-width:0}
 .fx-replay button:hover{background:#d0dae3}
 .fx-replay [data-fx="up"]{grid-column:2}
@@ -299,23 +299,26 @@ h1{font-size:clamp(27px,3vw,43px);line-height:1.25;letter-spacing:-1px;margin:16
 .fx-replay span{grid-column:2;grid-row:2;font-size:7px;align-self:center;text-align:center}
 .fx-replay [data-fx="right"]{grid-column:3;grid-row:2}
 .fx-replay [data-fx="down"]{grid-column:2;grid-row:3}
-.fx-science{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:7px 5px}
+.fx-keypad{display:grid;grid-template-rows:minmax(0,.46fr) minmax(0,.54fr);gap:8px;min-height:0}
+.fx-science{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));grid-template-rows:repeat(4,minmax(0,1fr));gap:5px}
 .fx-science .fx-key:nth-child(3){grid-column:5}
-.fx-numeric{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:7px 6px;margin-top:12px}
-.fx-key{position:relative;min-width:0;min-height:33px;margin-top:13px;padding:3px 1px;border:1px solid #111b25;border-radius:9px 9px 12px 12px;background:linear-gradient(#414b55,#26323e);color:#fff;font-size:14px;font-weight:bold;box-shadow:0 2px 1px #53606a;line-height:1.1}
+.fx-numeric{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));grid-template-rows:repeat(4,minmax(0,1fr));gap:5px 6px;margin:0}
+.fx-key{position:relative;min-width:0;min-height:0;margin-top:12px;padding:3px 1px;border:1px solid #111b25;border-radius:9px 9px 12px 12px;background:linear-gradient(#414b55,#26323e);color:#fff;font-size:14px;font-weight:bold;box-shadow:0 2px 1px #53606a;line-height:1.1}
 .fx-key:hover{filter:brightness(1.15)}
 .fx-key:active{transform:translateY(1px);box-shadow:none}
 .fx-key .fx-legend{position:absolute;bottom:calc(100% + 3px);left:0;width:100%;display:flex;justify-content:space-between;align-items:center;font-size:8px;line-height:1.1;white-space:nowrap;font-weight:normal}
 .fx-legend .fx-yellow{color:#967000}
 .fx-legend .fx-red{color:#ae2440}
-.fx-numeric .fx-key{min-height:44px;background:linear-gradient(#fff,#e7e8e6);color:#242b31;font-size:24px;border-color:#899399;border-radius:10px 10px 15px 15px}
+.fx-numeric .fx-key{min-height:0;background:linear-gradient(#fff,#e7e8e6);color:#242b31;font-size:24px;border-color:#899399;border-radius:10px 10px 15px 15px}
 .fx-numeric .fx-key.fx-clear{background:linear-gradient(#e6ab63,#d47e37);font-size:19px}
 .fx-numeric .fx-key.fx-small-label{font-size:17px}
-.fx-tools{display:flex;gap:8px;justify-content:center;margin-top:13px}
+.fx-tools{display:flex;gap:6px;justify-content:center;margin:0}
 .fx-tools button{border:1px solid #8b969e;border-radius:8px;background:#d4d9da;color:#33404c;font-size:10px;min-height:30px;padding:4px 10px}
-#calculator-panel .calculator-hint{font-size:9px;color:#47535d;text-align:center;margin:9px 0 4px}
+#calculator-panel .calculator-hint{font-size:9px;color:#47535d;text-align:center;margin:0}
 .fx-disclaimer{margin:0;text-align:center;font-size:8px;color:#525a62}
-.fx-workbench{margin:8px 8px 20px;padding:12px 9px;background:#e9ece6;border:1px solid #8c9990;border-radius:12px;color:#253a32}
+.fx-workbench{position:absolute;z-index:4;top:52px;left:8px;right:8px;max-height:48%;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;margin:0;padding:0 9px 12px;background:#e9ece6;border:1px solid #8c9990;border-radius:12px;color:#253a32;box-shadow:0 8px 25px #22392b55;scroll-padding-block:50px 12px}
+.fx-workbench header{position:sticky;top:0;z-index:1;display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 0;background:#e9ece6}
+.fx-workbench header button{flex-shrink:0;min-height:36px;border:1px solid #85938a;border-radius:6px;background:#d7e2d5;color:#253a32;font-size:12px}
 .fx-workbench h3{font-size:15px;margin:0 0 9px}
 .fx-form{display:grid;gap:9px;font-size:12px}
 .fx-form label{display:grid;gap:4px;font-weight:bold}
@@ -332,7 +335,7 @@ h1{font-size:clamp(27px,3vw,43px);line-height:1.25;letter-spacing:-1px;margin:16
 .fx-data-grid fieldset{border:0;padding:0;margin:0}
 .fx-data-table{width:100%;border-collapse:collapse;font-size:11px}
 .fx-data-table td,.fx-data-table th{padding:5px;border:1px solid #adb8a8;text-align:right}
-.fx-menu{position:sticky;bottom:8px;z-index:2;margin:8px;background:#e4ebde;border:2px solid #627263;border-radius:12px;box-shadow:0 8px 25px #22392b55;max-height:480px;max-height:min(480px,70dvh);overflow:auto;padding:10px;color:#243c2c}
+.fx-menu{position:absolute;inset:48px 8px 8px;z-index:5;margin:0;background:#e4ebde;border:2px solid #627263;border-radius:12px;box-shadow:0 8px 25px #22392b55;max-height:none;overflow:auto;overscroll-behavior:contain;scroll-padding-block:50px 12px;padding:10px;color:#243c2c}
 .fx-menu header{display:flex;justify-content:space-between;align-items:center;position:sticky;top:-10px;background:#e4ebde;z-index:1;padding-bottom:6px}
 .fx-menu h3{font-size:15px;margin:0}
 .fx-menu header button{width:36px;font-size:20px}
@@ -344,23 +347,35 @@ h1{font-size:clamp(27px,3vw,43px);line-height:1.25;letter-spacing:-1px;margin:16
 .fx-menu summary{cursor:pointer;font-size:12px;padding:6px}
 #calculator-panel[data-off="true"] .calculator-display{opacity:.4}
 #calculator-panel[data-off="true"] #calculator-expression{visibility:hidden}
-@media(max-width:520px){#calculator-panel{right:max(12px,env(safe-area-inset-right));padding:0;max-height:calc(100vh - 90px);max-height:calc(100dvh - max(12px,env(safe-area-inset-bottom)) - 78px)}}
-@media(max-width:520px){
-  .fx-body{padding:12px 12px 9px}
-  .fx-model{margin:7px 8px 6px}
-  #calculator-panel .calculator-display{min-height:94px;padding:5px 8px 6px;border-width:6px}
+@media(max-height:740px){
+  .fx-body{grid-template-rows:28px 12px 86px 52px minmax(0,1fr) 30px auto auto;gap:4px;padding:8px 12px}
+  .fx-model{font-size:10px}
+  #calculator-panel .calculator-display{padding:2px 8px}
   .fx-indicators{min-height:12px}
   #calculator-panel .calculator-display input{min-height:25px;font-size:17px}
   #calculator-panel .calculator-display output{min-height:32px;font-size:24px;padding-top:1px}
-  .fx-controls{height:60px;margin:12px 0 7px}
-  .fx-replay{grid-template-rows:18px 22px 18px}
+  .fx-replay{grid-template-rows:14px 20px 14px}
   .fx-controls>button{margin-top:10px}
-  .fx-science{gap:5px}
-  .fx-science .fx-key{min-height:30px;margin-top:12px}
-  .fx-numeric{gap:5px 6px;margin-top:8px}
-  .fx-numeric .fx-key{margin-top:11px}
-  .fx-tools{margin-top:9px}
-  #calculator-panel .calculator-hint{margin:6px 0 4px}
+  .fx-key{margin-top:11px}
+  .fx-science{gap:3px 5px}
+  .fx-numeric{gap:4px 6px}
+}
+/* A wide shell keeps real-sized keys on short landscape screens. */
+@media(max-height:540px) and (min-width:600px){
+  #calculator-panel{width:760px}
+  .fx-body{grid-template-columns:260px minmax(0,1fr);grid-template-rows:28px 12px 86px minmax(52px,1fr) 30px auto auto;column-gap:14px}
+  .fx-brand,.fx-model,.calculator-display,.fx-controls,.fx-tools,#calculator-hint,.fx-disclaimer{grid-column:1}
+  .fx-keypad{grid-column:2;grid-row:1 / -1;gap:6px}
+  .fx-controls{grid-template-columns:32px 32px 76px 40px 32px}
+  .fx-numeric .fx-key{font-size:21px}
+  .fx-key{font-size:13px}
+  .fx-workbench{left:8px;right:auto;width:264px;top:48px;bottom:8px;max-height:none}
+  .fx-menu{left:282px}
+}
+@media(min-width:1050px) and (min-height:541px){
+  #calculator-panel:has(.fx-workbench:not([hidden])){width:704px}
+  #calculator-panel:has(.fx-workbench:not([hidden])) .fx-body{width:340px}
+  .fx-workbench{left:346px;right:8px;top:48px;bottom:8px;max-height:none}
 }
 @media(prefers-reduced-motion:reduce){#calculator-panel *{scroll-behavior:auto}}
 
@@ -417,6 +432,7 @@ h1{font-size:clamp(27px,3vw,43px);line-height:1.25;letter-spacing:-1px;margin:16
       <div id="calculator-keys" class="fx-keypad" aria-label="Bàn phím máy tính"></div>
       <div class="fx-tools">
         <button type="button" data-fx="catalog">CATALOG</button>
+        <button id="calculator-workbench-toggle" type="button" data-fx="workbench" aria-controls="calculator-workbench" aria-expanded="false" hidden>Bảng</button>
         <button type="button" data-fx="help">Hướng dẫn</button>
       </div>
       <p id="calculator-hint" class="calculator-hint">Enter = tính · Esc = đóng menu / máy<br>Đối số hàm ngăn bằng ; (dấu phẩy là thập phân).</p>
@@ -10371,8 +10387,8 @@ window.MATH_CONTENT[2] = {
     function showMenu(title, html) {
       menuReturn = target(); $('menu-title').textContent = title;
       menuContent.innerHTML = html; menu.hidden = false;
+      menu.scrollTop = 0;
       menu.querySelector('button, input, select, textarea').focus();
-      menu.scrollIntoView({ block: 'nearest' });
     }
     function showPanel(open) {
       panel.hidden = !open; $('toggle').setAttribute('aria-expanded', String(open));
@@ -10392,7 +10408,17 @@ window.MATH_CONTENT[2] = {
     }
     function work(title, html) {
       saveWorkbench();
-      bench.innerHTML = `<h3>${escape(title)}</h3>${html}`; bench.hidden = false;
+      bench.innerHTML = `<header><h3>${escape(title)}</h3><button type="button" data-fx="workbench-close" aria-label="Thu bảng, trở về bàn phím">Bàn phím ↓</button></header>${html}`;
+      bench.hidden = false;
+      bench.scrollTop = 0;
+      $('workbench-toggle').hidden = false;
+      $('workbench-toggle').setAttribute('aria-expanded', 'true');
+    }
+    function hideWorkbench() {
+      bench.hidden = true;
+      $('workbench-toggle').setAttribute('aria-expanded', 'false');
+      activeField = input; activeForm = null;
+      input.focus();
     }
     function saveWorkbench() {
       const current = bench.querySelector('form');
@@ -10449,7 +10475,8 @@ window.MATH_CONTENT[2] = {
       indicators();
       if (mode === 'COMP') {
         saveWorkbench();
-        bench.hidden = true;
+        hideWorkbench();
+        $('workbench-toggle').hidden = true;
         return;
       }
       if (mode === 'CMPLX') {
@@ -10731,7 +10758,17 @@ window.MATH_CONTENT[2] = {
     }
     function action(name) {
       if (name === 'menu-close') { closeMenu(); return; }
+      if (name === 'workbench-close') { hideWorkbench(); return; }
       if (name !== 'on') requirePower();
+      if (name === 'workbench') {
+        if (!bench.hidden) hideWorkbench();
+        else {
+          bench.hidden = false;
+          $('workbench-toggle').setAttribute('aria-expanded', 'true');
+          bench.querySelector('input, select, textarea, button').focus();
+        }
+        return;
+      }
       if (name === 'shift') { shift = !shift; alpha = false; indicators(); return; }
       if (name === 'alpha') { alpha = !alpha; shift = false; indicators(); return; }
       const shifted = shift;
@@ -10739,7 +10776,7 @@ window.MATH_CONTENT[2] = {
       if (name === 'on') {
         saveWorkbench();
         off = false; input.readOnly = false; panel.dataset.off = 'false'; mode = 'COMP'; input.value = ''; selection = [0, 0];
-        last = 0; evaluated = false; menu.hidden = true; bench.hidden = true; clearError(); indicators(); renderResult(); input.focus(); return;
+        last = 0; evaluated = false; menu.hidden = true; hideWorkbench(); $('workbench-toggle').hidden = true; clearError(); indicators(); renderResult(); input.focus(); return;
       }
       if (name === 'mode') { if (shifted) setupMenu(); else modeMenu(); }
       else if (name === 'setup') setupMenu();
