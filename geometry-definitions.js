@@ -9,6 +9,7 @@
   }[ch]));
   const clamp = t => Math.max(0, Math.min(1, t));
   const snapshotProgress = spec => spec.printProgress ?? 0.5;
+  const loops = spec => spec.loop !== false;
 
   function register(grade, registry) {
     if (!Number.isInteger(Number(grade)) || !registry || typeof registry !== "object" || Array.isArray(registry)) {
@@ -21,6 +22,7 @@
       if (!id || Object.hasOwn(existing, id) || !spec || typeof spec.title !== "string" ||
           !spec.title.trim() || typeof spec.frame !== "function" ||
           (spec.duration !== undefined && (!Number.isFinite(spec.duration) || spec.duration <= 0)) ||
+          (spec.loop !== undefined && typeof spec.loop !== "boolean") ||
           (spec.interactive !== undefined && (typeof spec.interactive !== "string" || !spec.interactive.trim())) ||
           (spec.printProgress !== undefined && (!Number.isFinite(spec.printProgress) || spec.printProgress < 0 || spec.printProgress > 1))) {
         throw new TypeError(`GeometryDefinitions: định nghĩa không hợp lệ hoặc trùng: ${grade}/${id}.`);
@@ -54,10 +56,9 @@
         <div class="geometry-definition-controls">
           <button type="button" class="secondary" data-geometry-play aria-pressed="false">Phát</button>
           <button type="button" class="secondary" data-geometry-replay>Phát lại</button>
-          ${spec.interactive ? `<label for="${id}-progress">${escape(spec.interactive)}</label><input id="${id}-progress" data-geometry-progress type="range" min="0" max="100" step="1" value="0" aria-describedby="${id}-help" aria-valuetext="0% — ${escape(initial.caption)}">` : ""}
         </div>
-        <p class="geometry-definition-help" id="${id}-help">${spec.interactive ? "Kéo thanh hoặc dùng phím mũi tên; Home về đầu, End về cuối. " : ""}Chuyển động chậm, dừng ở hình kết luận.</p>
-        <p class="geometry-definition-help" data-geometry-motion hidden>Đã giảm chuyển động: hình đứng yên ở trạng thái minh họa.${spec.interactive ? " Em vẫn có thể dùng thanh điều chỉnh." : ""}</p>
+        <p class="geometry-definition-help" id="${id}-help">${loops(spec) ? "Hình tự chuyển động và lặp lại; bấm Tạm dừng để xem kỹ." : "Chuyển động chậm, dừng ở hình kết luận."}</p>
+        <p class="geometry-definition-help" data-geometry-motion hidden>Đã giảm chuyển động: hình đứng yên ở trạng thái minh họa.</p>
         <span class="geometry-definition-status" data-geometry-status role="status" aria-live="polite" aria-atomic="true"></span>
       </div>
       <div class="geometry-definition-print">${svg(print, `${id}-print-caption`)}<p id="${id}-print-caption">${escape(print.caption)}</p></div>
@@ -75,7 +76,9 @@
     const slider = screen.querySelector("[data-geometry-progress]");
     const status = screen.querySelector("[data-geometry-status]");
     const note = screen.querySelector("[data-geometry-motion]");
-    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+    // Looping specs (the default) always animate on their own, without a slider.
+    const motion = { get matches() { return motionQuery.matches && !loops(spec); } };
     const printMedia = window.matchMedia("print");
     const duration = Math.max(8000, spec.duration ?? 10000);
     const listeners = [];
@@ -137,6 +140,12 @@
         paint((elapsed - 800) / (duration - 1600));
         lastPaint = time;
         if (elapsed >= duration) {
+          if (loops(spec)) {
+            // Hold the conclusion for 2.5 s, then restart.
+            if (elapsed >= duration + 2500) { elapsed = 0; paint(0); }
+            schedule();
+            return;
+          }
           playing = false;
           controls();
           announce("Kết thúc.");
@@ -181,7 +190,8 @@
       controls();
       schedule();
     });
-    listen(motion, "change", () => {
+    listen(motionQuery, "change", () => {
+      if (loops(spec)) return;
       cancel();
       requestedProgress = null;
       playing = false;

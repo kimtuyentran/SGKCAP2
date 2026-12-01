@@ -128,10 +128,7 @@
     if (typeof lesson.definition !== "string" || !lesson.definition.trim()) {
       throw new Error(`Bài ${lesson.id} chưa có định nghĩa ngắn.`);
     }
-    const midpointPilot = route.grade === 6 && lesson.id === "v2-b35";
-    const definitionVisual = midpointPilot
-      ? currentVisuals().definition(lesson)
-      : geometryDefinitions.render(route.grade, lesson) || currentVisuals().definition?.(lesson) || "";
+    const definitionVisual = geometryDefinitions.render(route.grade, lesson) || currentVisuals().definition?.(lesson) || "";
     content.innerHTML = `<div class="breadcrumb"><a href="${url(route.grade, route.volume)}">Toán ${route.grade} · Tập ${route.volume}</a><span>/</span>${escape(chapter.title)}</div>
       <article><header class="lesson-header"><span class="tag">${lesson.kind === "review" ? "ÔN TẬP" : lesson.kind === "activity" ? "THỰC HÀNH" : `BÀI ${lesson.number}`}</span><h1>${escape(lesson.title)}</h1><div class="lesson-meta"><span>SGK · Trang ${lesson.page}</span><span>·</span><span>2 ví dụ</span></div></header>
       <section class="lesson-definition" aria-label="Định nghĩa ngắn"><span>ĐỊNH NGHĨA NGẮN</span><p>${format(lesson.definition)}</p>${definitionVisual}</section>

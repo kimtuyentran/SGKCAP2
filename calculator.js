@@ -236,6 +236,7 @@
       else if (start > 0) field.setRangeText('', start - 1, start, 'end');
       field.focus(); evaluated = false; clearError();
       if (field === input) selection = [field.selectionStart, field.selectionEnd];
+      field.dispatchEvent(new Event('input', { bubbles: true }));
     }
     function replay(direction) {
       if (!history.length) return;
@@ -266,8 +267,8 @@
       panel.hidden = !open; $('toggle').setAttribute('aria-expanded', String(open));
       if (open) input.focus(); else { menu.hidden = true; $('toggle').focus(); }
     }
-    function field(name, label, value = '', type = 'text') {
-      return `<label>${escape(label)}<input name="${name}" type="${type}" value="${escape(value)}" autocomplete="off" spellcheck="false"></label>`;
+    function field(name, label, value = '') {
+      return `<label>${escape(label)}<input name="${name}" value="${escape(value)}" readonly inputmode="none" autocomplete="off" spellcheck="false"></label>`;
     }
     function select(name, label, entries, chosen) {
       return `<label>${escape(label)}<select name="${name}">${entries.map(entry => {
@@ -330,7 +331,7 @@
       showMenu('SHIFT SETUP', form('setup',
         select('angleMode', 'Đơn vị góc', ['DEG', 'RAD', 'GRA'], settings.angleMode) +
         select('notation', 'Dạng số', ['NORM', 'FIX', 'SCI'], settings.notation) +
-        field('digits', 'FIX: 0–9 / SCI: 1–10 chữ số', settings.digits) +
+        select('digits', 'FIX: 0–9 / SCI: 1–10 chữ số', Array.from({ length: 11 }, (_, i) => String(i)), settings.digits) +
         select('norm', 'Norm', [['1', 'Norm 1'], ['2', 'Norm 2']], settings.norm) +
         select('display', 'Nhập / xuất', [['MATH', 'MathIO · phân số xếp tầng'], ['LINE', 'LineIO · dòng ngang']], settings.display) +
         select('mixed', 'Phân số', [['false', 'd/c · không hỗn số'], ['true', 'a b/c · hỗn số']], settings.mixed) +
@@ -339,7 +340,7 @@
         select('tableFunctions', 'TABLE', [['1', 'f(X)'], ['2', 'f(X), g(X)']], settings.tableFunctions) +
         select('recurring', 'Rdec · hiển thị tuần hoàn', [['false', 'OFF'], ['true', 'ON']], settings.recurring) +
         select('decimal', 'Dấu thập phân', [['DOT', 'Dot · dấu chấm'], ['COMMA', 'Comma · dấu phẩy']], settings.decimal) +
-        field('contrast', 'Độ tương phản (1–10)', settings.contrast),
+        select('contrast', 'Độ tương phản (1–10)', Array.from({ length: 10 }, (_, i) => String(i + 1)), settings.contrast),
         'Dấu ; ngăn đối số ở cả hai cách hiển thị thập phân. FIX/SCI làm tròn hiển thị, không làm tròn bộ nhớ.', 'Lưu SETUP'));
     }
     let baseFrom = 'DEC', baseTo = 'DEC';
@@ -361,7 +362,7 @@
           select('from', 'Cơ số nhập', ['DEC', 'HEX', 'BIN', 'OCT'], baseFrom) +
           select('to', 'Cơ số xuất', ['DEC', 'HEX', 'BIN', 'OCT'], baseTo) +
           field('expression', 'Biểu thức', '10+1'),
-          'AND, OR, XOR, XNOR, NOT, NEG. HEX: A–F dùng ALPHA hoặc bàn phím.'));
+          'AND, OR, XOR, XNOR, NOT, NEG. HEX: A–F dùng ALPHA.'));
       } else if (mode === 'EQN') {
         work('EQN · hệ / đa thức', form('equation',
           select('kind', 'Loại', [['linear', 'Hệ tuyến tính'], ['polynomial', 'Đa thức = 0']], 'linear') +
@@ -430,7 +431,7 @@
       for (let r = 0; r < rows; r++) for (let c = 0; c < columns; c++) {
         const name = `${prefix}_${r}_${c}`;
         const value = previous[name] === undefined ? (identity && r === c ? '1' : '0') : previous[name];
-        html += `<input name="${name}" value="${escape(value)}" aria-label="${prefix} hàng ${r + 1} cột ${c + 1}" autocomplete="off" spellcheck="false">`;
+        html += `<input name="${name}" value="${escape(value)}" aria-label="${prefix} hàng ${r + 1} cột ${c + 1}" readonly inputmode="none" autocomplete="off" spellcheck="false">`;
       }
       return html + '</div>';
     }
@@ -503,7 +504,7 @@
         for (const col of cols) {
           const name = `stat_${col}_${i}`;
           const value = d[name] === undefined ? (col === 'Freq' ? 1 : i + 1) : d[name];
-          html += `<input name="${name}" value="${escape(value)}" aria-label="Dòng ${i + 1}, ${col}" autocomplete="off">`;
+          html += `<input name="${name}" value="${escape(value)}" aria-label="Dòng ${i + 1}, ${col}" readonly inputmode="none" autocomplete="off">`;
         }
       }
       f.querySelector('[data-stat-grid]').innerHTML = html + '</div>';
@@ -554,7 +555,6 @@
     function referenceMenu(kind) {
       const entries = kind === 'constants' ? ref.constants : ref.conversions;
       showMenu(kind === 'constants' ? 'CONST · 40 hằng số' : 'CONV · 40 chuyển đổi',
-        form('reference-code', field('code', 'Mã 01–40', '01') + `<input type="hidden" name="kind" value="${kind}">`, '', 'Chọn mã') +
         `<div class="fx-menu-grid">${entries.map(item => `<button type="button" data-reference="${kind}" data-code="${escape(item.code)}"><span class="fx-code">${escape(item.code)}</span> ${escape(item.symbol || '')} ${escape(item.label)}</button>`).join('')}</div>`);
     }
     function useReference(kind, code) {
@@ -616,7 +616,7 @@
     }
     function helpMenu() {
       showMenu('Hướng dẫn · mô phỏng web', `<p class="fx-help">SHIFT (vàng) và ALPHA (đỏ) dùng một lần. MODE chọn đủ 11 chế độ; VERIFY là bổ sung. SHIFT MODE mở SETUP. ON khởi động lại nhưng giữ bộ nhớ; SHIFT AC = OFF.</p>
-        <p class="fx-help">Enter tính hoặc gửi bảng đang sửa. Esc đóng menu trước, rồi đóng máy. REPLAY ↑↓ duyệt biểu thức; ←→ di chuyển con trỏ. DEL xóa phần chọn / ký tự trước; SHIFT DEL chuyển chế độ ghi đè INS. Có thể nhập trực tiếp bằng bàn phím hoặc bấm phím máy vào ô bảng.</p>
+        <p class="fx-help">Chỉ dùng các phím trên máy. Để sửa dữ liệu trong bảng, chọn ô rồi bấm phím máy; bấm = để tính. REPLAY ↑↓ duyệt biểu thức; ←→ di chuyển con trỏ. DEL xóa phần chọn / ký tự trước; SHIFT DEL chuyển chế độ ghi đè INS.</p>
         <p class="fx-help">Ans là kết quả gần nhất; PreAns là trước đó. SHIFT RCL = STO; chọn biến A–F, X, Y, M. M+ / SHIFT M+ trừ vào M. CONST / CONV dùng mã 01–40.</p>
         <p class="fx-help">Ví dụ: sin(30), 1,5+2,5, ncr(5;2), log(2;8). Đối số luôn ngăn bằng dấu chấm phẩy (;), dấu phẩy được giữ làm thập phân. Các bảng chế độ nằm dưới bàn phím: cuộn dọc để sửa và tính.</p>
         <p class="fx-help">COMP / CMPLX: dấu : nối tối đa 32 câu lệnh, ví dụ 2+3:Ans×4. Ans cập nhật sau từng câu; lỗi dừng tại câu hỏng và giữ Ans thành công gần nhất. ALPHA CALC chèn = cho SOLVE; ALPHA ∫ chèn :. SHIFT °′″ = FACT; SHIFT Ans = DRG; ALPHA Ans = PreAns. CATALOG có ÷R (cả thương và dư), P/Q/R và chuẩn hóa →t. MATRIX / VECTOR có A/B/C, Ans và sao chép thanh ghi.</p>
@@ -647,7 +647,7 @@
       shift = alpha = false; indicators();
       if (name === 'on') {
         saveWorkbench();
-        off = false; input.readOnly = false; panel.dataset.off = 'false'; mode = 'COMP'; input.value = ''; selection = [0, 0];
+        off = false; panel.dataset.off = 'false'; mode = 'COMP'; input.value = ''; selection = [0, 0];
         last = 0; evaluated = false; menu.hidden = true; hideWorkbench(); $('workbench-toggle').hidden = true; clearError(); indicators(); renderResult(); input.focus(); return;
       }
       if (name === 'mode') { if (shifted) setupMenu(); else modeMenu(); }
@@ -658,8 +658,13 @@
         else evaluate();
       }
       else if (name === 'ac') {
-        if (shifted) { off = true; input.readOnly = true; panel.dataset.off = 'true'; menu.hidden = true; renderResult(); }
-        else { target().value = ''; evaluated = false; last = 0; selection = [0, 0]; clearError(); renderResult(); target().focus(); }
+        if (shifted) { off = true; panel.dataset.off = 'true'; menu.hidden = true; renderResult(); }
+        else {
+          const field = target();
+          field.value = ''; evaluated = false; last = 0; selection = [0, 0]; clearError(); renderResult();
+          field.focus();
+          field.dispatchEvent(new Event('input', { bubbles: true }));
+        }
       }
       else if (name === 'delete') { if (shifted) { overwrite = !overwrite; indicators(); } else erase(); }
       else if (name === 'left' || name === 'right') cursor(name === 'left' ? -1 : 1);
@@ -768,8 +773,7 @@
         settings = { ...settings, ...d, digits, contrast, norm: Number(d.norm), mixed: d.mixed === 'true',
           statFrequency: d.statFrequency === 'true', tableFunctions: Number(d.tableFunctions), recurring: d.recurring === 'true' };
         closeMenu(); indicators(); renderResult(); showMode();
-      } else if (kind === 'reference-code') useReference(d.kind, d.code);
-      else if (kind === 'calc') {
+      } else if (kind === 'calc') {
         const next = { ...variables };
         Object.keys(d).filter(name => name.startsWith('var_')).forEach(name => {
           next[name.slice(4)] = mode === 'CMPLX' ? engine.evaluate(d[name], opts({ complex: true }, d[name])) : number(name);
@@ -927,26 +931,6 @@
     input.addEventListener('keyup', () => { selection = [input.selectionStart, input.selectionEnd]; });
     input.addEventListener('click', () => { selection = [input.selectionStart, input.selectionEnd]; evaluated = false; });
     input.addEventListener('input', () => { evaluated = false; selection = [input.selectionStart, input.selectionEnd]; clearError(); });
-    input.addEventListener('compositionstart', () => {
-      if (!off) {
-        selection = [input.selectionStart, input.selectionEnd];
-        prepareInsertion('');
-      }
-    });
-    input.addEventListener('beforeinput', event => {
-      if (off) { event.preventDefault(); return; }
-      if (event.isComposing) return;
-      if (event.inputType.startsWith('insert')) {
-        selection = [input.selectionStart, input.selectionEnd];
-        prepareInsertion(event.data || (event.dataTransfer && event.dataTransfer.getData('text/plain')) || '');
-      }
-      if (overwrite && event.inputType === 'insertText' && !event.isComposing && input.selectionStart === input.selectionEnd && input.selectionEnd < input.value.length) {
-        event.preventDefault();
-        input.setRangeText(event.data || '', input.selectionStart, input.selectionEnd + 1, 'end');
-        input.dispatchEvent(new Event('input', { bubbles: true }));
-      }
-    });
-    panel.addEventListener('beforeinput', event => { if (off) event.preventDefault(); });
     menuContent.addEventListener('change', event => {
       const formElement = event.target.closest('form');
       if (formElement && formElement.dataset.form === 'setup' && event.target.name === 'notation') {
@@ -976,30 +960,24 @@
       });
     });
     panel.addEventListener('submit', event => { event.preventDefault(); if (!off) attempt(() => submit(event.target)); else attempt(() => fail('Máy đang OFF. Bấm ON.')); });
+    bench.addEventListener('input', event => {
+      const field = event.target;
+      const f = field.closest('form[data-form="calc"]');
+      if (f && field.name === 'expression') {
+        f.querySelector('[data-calc-variables]').innerHTML = calcVariableFields(field.value, dataOf(f));
+      }
+    });
     bench.addEventListener('change', event => {
       const f = event.target.closest('form'); if (!f) return;
       attempt(() => {
         if (f.dataset.form === 'statistics' && event.target.name === 'type') statGrid();
         if (f.dataset.form === 'distribution' && event.target.name === 'type') distributionFields();
-        if (f.dataset.form === 'calc' && event.target.name === 'expression') {
-          f.querySelector('[data-calc-variables]').innerHTML = calcVariableFields(event.target.value, dataOf(f));
-        }
         if (f.dataset.form === 'matrix' && /^[abc][rc]$/.test(event.target.name)) matrixGrid();
         if (f.dataset.form === 'vector' && ['size', 'bs', 'cs'].includes(event.target.name)) vectorGrid();
       });
     });
     panel.addEventListener('keydown', event => {
-      if (event.isComposing || event.keyCode === 229) return;
-      if (event.key === 'Escape') {
-        event.preventDefault(); event.stopPropagation();
-        if (!menu.hidden) closeMenu(); else showPanel(false);
-      } else if (off && event.target === input) {
-        if (event.key === 'Enter') { event.preventDefault(); attempt(requirePower); }
-      } else if (event.key === 'Enter' && event.target === input) { event.preventDefault(); evaluate(); }
-      else if (event.target === input && event.key === 'ArrowUp') { event.preventDefault(); replay(-1); }
-      else if (event.target === input && event.key === 'ArrowDown') { event.preventDefault(); replay(1); }
-      else if (event.target === input && event.key === 'Insert') { event.preventDefault(); overwrite = !overwrite; indicators(); }
-      else if (event.target === input && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) evaluated = false;
+      if (event.key === 'Enter' && event.target.matches('input[readonly]')) event.preventDefault();
     });
     $('toggle').addEventListener('click', () => showPanel(panel.hidden));
     $('close').addEventListener('click', () => showPanel(false));

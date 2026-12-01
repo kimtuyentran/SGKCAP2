@@ -23,11 +23,27 @@
   <script defer src="geometry-definitions-grade7.js"></script>
   <script defer src="geometry-definitions-grade8.js"></script>
   <script defer src="geometry-definitions-grade9.js"></script>
+  <script defer src="number-definitions-grade6.js"></script>
+  <script defer src="number-definitions-grade7.js"></script>
+  <script defer src="number-definitions-grade8.js"></script>
+  <script defer src="number-definitions-grade9.js"></script>
+  <script defer src="number-definitions-grade6-v2.js"></script>
+  <script defer src="number-definitions-grade7-v2.js"></script>
+  <script defer src="number-definitions-grade8-v2.js"></script>
+  <script defer src="number-definitions-grade9-v2.js"></script>
   <script defer src="exercise-visuals.js"></script>
   <script defer src="exercise-visuals-grade6.js"></script>
   <script defer src="exercise-visuals-grade7.js"></script>
   <script defer src="exercise-visuals-grade8.js"></script>
   <script defer src="exercise-visuals-grade9.js"></script>
+  <script defer src="exercise-visuals-grade6-v1.js"></script>
+  <script defer src="exercise-visuals-grade6-v2.js"></script>
+  <script defer src="exercise-visuals-grade7-v1.js"></script>
+  <script defer src="exercise-visuals-grade7-v2.js"></script>
+  <script defer src="exercise-visuals-grade8-v1.js"></script>
+  <script defer src="exercise-visuals-grade8-v2.js"></script>
+  <script defer src="exercise-visuals-grade9-v1.js"></script>
+  <script defer src="exercise-visuals-grade9-v2.js"></script>
   <script defer src="app.js"></script>
   <script defer src="calculator-engine.js"></script>
   <script defer src="calculator-modes.js"></script>
@@ -65,7 +81,7 @@
       <div class="fx-model"><em>NATURAL-V.P.A.M.</em><span>2nd edition</span></div>
       <div class="calculator-display">
         <div id="calculator-indicators" class="fx-indicators" aria-live="polite"></div>
-        <input id="calculator-expression" type="text" inputmode="text" maxlength="512" aria-label="Biểu thức cần tính" placeholder="0" autocomplete="off" spellcheck="false">
+        <input id="calculator-expression" type="text" readonly inputmode="none" maxlength="512" aria-label="Biểu thức cần tính" placeholder="0" autocomplete="off" spellcheck="false">
         <output id="calculator-result" aria-live="polite" aria-label="Kết quả">0</output>
         <div id="calculator-error" class="calculator-error" role="alert" hidden></div>
       </div>
@@ -88,7 +104,7 @@
         <button id="calculator-workbench-toggle" type="button" data-fx="workbench" aria-controls="calculator-workbench" aria-expanded="false" hidden>Bảng</button>
         <button type="button" data-fx="help">Hướng dẫn</button>
       </div>
-      <p id="calculator-hint" class="calculator-hint">Enter = tính · Esc = đóng menu / máy<br>Đối số hàm ngăn bằng ; (dấu phẩy là thập phân).</p>
+      <p id="calculator-hint" class="calculator-hint">Chỉ nhập bằng các phím trên máy tính.<br>Đối số hàm ngăn bằng ; (dấu phẩy là thập phân).</p>
       <p class="fx-disclaimer">Mô phỏng trên web · không phải sản phẩm Casio chính hãng</p>
     </div>
     <section id="calculator-workbench" class="fx-workbench" aria-label="Bảng thao tác chế độ" hidden></section>

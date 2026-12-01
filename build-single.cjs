@@ -23,8 +23,15 @@ const scripts = [
   "math-format.js", "visuals.js", "visuals-grade7.js", "visuals-grade8.js", "visuals-grade9.js",
   "geometry-definitions.js", "geometry-definitions-grade6.js", "geometry-definitions-grade7.js",
   "geometry-definitions-grade8.js", "geometry-definitions-grade9.js",
+  "number-definitions-grade6.js", "number-definitions-grade7.js", "number-definitions-grade8.js",
+  "number-definitions-grade9.js", "number-definitions-grade6-v2.js", "number-definitions-grade7-v2.js",
+  "number-definitions-grade8-v2.js", "number-definitions-grade9-v2.js",
   "exercise-visuals.js", "exercise-visuals-grade6.js", "exercise-visuals-grade7.js",
-  "exercise-visuals-grade8.js", "exercise-visuals-grade9.js", "app.js",
+  "exercise-visuals-grade8.js", "exercise-visuals-grade9.js",
+  "exercise-visuals-grade6-v1.js", "exercise-visuals-grade6-v2.js",
+  "exercise-visuals-grade7-v1.js", "exercise-visuals-grade7-v2.js",
+  "exercise-visuals-grade8-v1.js", "exercise-visuals-grade8-v2.js",
+  "exercise-visuals-grade9-v1.js", "exercise-visuals-grade9-v2.js", "app.js",
   "calculator-engine.js", "calculator-modes.js", "calculator-reference.js", "calculator.js"
 ].map(name => {
   const source = read(name);
