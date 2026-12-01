@@ -2,6 +2,7 @@
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font-family:"Segoe UI",Arial,sans-serif;font-size:16px;line-height:1.65}
 button,input{font:inherit}
+.math-power{font-size:.7em;line-height:0;vertical-align:super}
 a{color:var(--green);text-decoration:none}
 button,a,input,summary{-webkit-tap-highlight-color:transparent}
 button{cursor:pointer}
@@ -175,6 +176,10 @@ h1{font-size:clamp(27px,3vw,43px);line-height:1.25;letter-spacing:-1px;margin:16
 .example-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
 .example-grid .example{margin:0;padding:18px;border:1px solid var(--line);border-radius:12px;background:var(--bg);min-width:0}
 .example-grid .example h3{font-size:14px}
+.exercise-illustration{margin:12px 0 16px;padding:8px;background:white;border:1px solid var(--line);border-radius:10px;break-inside:avoid}
+.exercise-illustration svg{display:block;width:100%;height:auto;max-width:420px;margin:auto;font-family:"Segoe UI",Arial,sans-serif}
+.exercise-illustration figcaption{padding:4px 8px;color:var(--muted);font-size:12px;line-height:1.6;text-align:center}
+.quiz>.exercise-illustration{max-width:500px;margin:12px auto 16px}
 .example-grid .example details{background:white}
 .example-grid .example .solution{padding:0 12px 12px;font-size:13px}
 .lesson-section{background:white;border:1px solid var(--line);border-radius:15px;padding:25px 28px;margin:18px 0}

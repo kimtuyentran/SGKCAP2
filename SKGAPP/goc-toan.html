@@ -11,6 +11,7 @@
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font-family:"Segoe UI",Arial,sans-serif;font-size:16px;line-height:1.65}
 button,input{font:inherit}
+.math-power{font-size:.7em;line-height:0;vertical-align:super}
 a{color:var(--green);text-decoration:none}
 button,a,input,summary{-webkit-tap-highlight-color:transparent}
 button{cursor:pointer}
@@ -184,6 +185,10 @@ h1{font-size:clamp(27px,3vw,43px);line-height:1.25;letter-spacing:-1px;margin:16
 .example-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
 .example-grid .example{margin:0;padding:18px;border:1px solid var(--line);border-radius:12px;background:var(--bg);min-width:0}
 .example-grid .example h3{font-size:14px}
+.exercise-illustration{margin:12px 0 16px;padding:8px;background:white;border:1px solid var(--line);border-radius:10px;break-inside:avoid}
+.exercise-illustration svg{display:block;width:100%;height:auto;max-width:420px;margin:auto;font-family:"Segoe UI",Arial,sans-serif}
+.exercise-illustration figcaption{padding:4px 8px;color:var(--muted);font-size:12px;line-height:1.6;text-align:center}
+.quiz>.exercise-illustration{max-width:500px;margin:12px auto 16px}
 .example-grid .example details{background:white}
 .example-grid .example .solution{padding:0 12px 12px;font-size:13px}
 .lesson-section{background:white;border:1px solid var(--line);border-radius:15px;padding:25px 28px;margin:18px 0}
@@ -3556,6 +3561,34 @@ window.MATH_CONTENT[2] = {
     return { end, value: source.slice(start, end) };
   }
 
+  function powerTokens(source) {
+    const result = [];
+    const ranges = protectedRanges(source);
+    let plainStart = 0;
+    let rangeIndex = 0;
+    for (let i = 0; i < source.length; i++) {
+      while (rangeIndex < ranges.length && ranges[rangeIndex][1] <= i) rangeIndex++;
+      if (rangeIndex < ranges.length && ranges[rangeIndex][0] <= i) {
+        i = ranges[rangeIndex][1] - 1;
+        continue;
+      }
+      if (source[i] !== '^' || !/[\p{L}\p{N}₀-₉)⁰¹²³⁴⁵⁶⁷⁸⁹]/u.test(source[i - 1] || '')) continue;
+      const end = powerEnd(source, i);
+      if (end === null) continue;
+      if (plainStart < i) result.push({ type: 'text', text: source.slice(plainStart, i) });
+      const grouped = source[i + 1] === '(';
+      result.push({
+        type: 'power',
+        exponent: source.slice(i + (grouped ? 2 : 1), end - (grouped ? 1 : 0)),
+        source: source.slice(i, end)
+      });
+      i = end - 1;
+      plainStart = end;
+    }
+    if (plainStart < source.length) result.push({ type: 'text', text: source.slice(plainStart) });
+    return result;
+  }
+
   function tokens(value) {
     const source = String(value);
     const result = [];
@@ -3567,6 +3600,13 @@ window.MATH_CONTENT[2] = {
       if (rangeIndex < ranges.length && ranges[rangeIndex][0] <= i) {
         i = ranges[rangeIndex][1];
         continue;
+      }
+      if (source[i] === '^') {
+        const end = powerEnd(source, i);
+        if (end !== null) {
+          i = end;
+          continue;
+        }
       }
       if (word(source[i - 1]) || superscript(source[i - 1]) ||
           source[i - 1] === '^' || source[i - 1] === '√' ||
@@ -3608,15 +3648,22 @@ window.MATH_CONTENT[2] = {
       plainStart = i;
     }
     if (plainStart < source.length) result.push({ type: 'text', text: source.slice(plainStart) });
-    return result;
+    return result.flatMap(part => part.type === 'text' ? powerTokens(part.text) : [part]);
   }
 
   function operand(value) {
     const parts = tokens(value);
-    if (parts.some(part => part.type === 'fraction')) {
-      return `<mrow>${parts.map(part => part.type === 'fraction'
-        ? fractionMath(part)
-        : `<mtext xml:space="preserve">${escape(part.text)}</mtext>`).join('')}</mrow>`;
+    if (parts.some(part => part.type !== 'text')) {
+      const nodes = [];
+      for (const part of parts) {
+        if (part.type === 'power') {
+          nodes.push(`<msup>${nodes.pop() || '<mrow></mrow>'}${operand(part.exponent)}</msup>`);
+        } else {
+          nodes.push(part.type === 'fraction' ? fractionMath(part) :
+            `<mtext xml:space="preserve">${escape(part.text)}</mtext>`);
+        }
+      }
+      return `<mrow>${nodes.join('')}</mrow>`;
     }
     if (/^\d+(?:[.,]\d+)?$/.test(value)) return `<mn>${escape(value)}</mn>`;
     if (/^[a-zA-Z]+[₀-₉]*$/.test(value)) return `<mi>${escape(value)}</mi>`;
@@ -3627,8 +3674,9 @@ window.MATH_CONTENT[2] = {
     return `<mfrac>${operand(part.numerator)}${operand(part.denominator)}</mfrac>`;
   }
 
-  function html(value) {
-    return tokens(value).map(part => part.type === 'text' ? escape(part.text) :
+  function html(value, { fractions = true } = {}) {
+    return (fractions ? tokens(value) : powerTokens(String(value))).map(part => part.type === 'text' ? escape(part.text) :
+      part.type === 'power' ? `<sup class="math-power">${html(part.exponent, { fractions })}</sup>` :
       `<math xmlns="http://www.w3.org/1998/Math/MathML" class="inline-fraction" display="inline" aria-label="${escape(part.source)}">${fractionMath(part)}</math>`).join('');
   }
 
@@ -3661,6 +3709,16 @@ window.MATH_CONTENT[2] = {
         return {
           width: length, top: -0.8 * size, bottom: 0.2 * size,
           draw: (x, y) => textElement(x, y, part.text, size, color, 'start', length)
+        };
+      }
+      if (part.type === 'power') {
+        const exponent = layout(part.exponent, size * 0.7, color);
+        const offset = -0.55 * size;
+        return {
+          width: exponent.width,
+          top: offset + exponent.top,
+          bottom: offset + exponent.bottom,
+          draw: (x, y) => exponent.draw(x, y + offset)
         };
       }
       const numerator = layout(part.numerator, size * 0.72, color);
@@ -3704,7 +3762,7 @@ window.MATH_CONTENT[2] = {
       throw new RangeError('Unsupported SVG text anchor.');
     }
     const source = String(value);
-    if (!tokens(source).some(part => part.type === 'fraction')) {
+    if (!tokens(source).some(part => part.type !== 'text')) {
       return textElement(originX, originY, source, fontSize, color, anchor);
     }
     const box = layout(source, fontSize, color);
@@ -7795,6 +7853,2099 @@ window.MATH_CONTENT[2] = {
 
 </script>
 <script>
+(function () {
+  'use strict';
+
+  const registries = new Map();
+  const escape = value => String(value).replace(/[&<>"']/g, ch => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[ch]));
+
+  function register(grade, registry) {
+    if (![6, 7, 8, 9].includes(grade) || !registry || typeof registry !== 'object' || Array.isArray(registry)) {
+      throw new TypeError('GeometryExercises: lớp hoặc danh sách hình không hợp lệ.');
+    }
+    const books = grade === 6 ? window.MATH_CONTENT : window.MATH_GRADES?.[grade];
+    if (!books) throw new Error(`GeometryExercises: chưa nạp dữ liệu lớp ${grade}.`);
+    const lessons = Object.values(books).flatMap(book => book.chapters.flatMap(chapter => chapter.lessons));
+    const validKeys = new Set(lessons.flatMap(lesson => [
+      ...lesson.examples.map((_, index) => `${lesson.id}:example:${index}`),
+      `${lesson.id}:quiz`
+    ]));
+    const existing = registries.get(grade) || new Map();
+    const entries = Object.entries(registry);
+    for (const [key, spec] of entries) {
+      if (!validKeys.has(key) || existing.has(key) || !spec ||
+          typeof spec.body !== 'string' || !spec.body.trim() ||
+          typeof spec.caption !== 'string' || !spec.caption.trim()) {
+        throw new TypeError(`GeometryExercises: hình không hợp lệ hoặc trùng: ${grade}/${key}.`);
+      }
+    }
+    const next = new Map(existing);
+    entries.forEach(([key, spec]) => next.set(key, Object.freeze({ ...spec })));
+    registries.set(grade, next);
+  }
+
+  function render(grade, lesson, kind, index) {
+    if (kind !== 'example' && kind !== 'quiz') {
+      throw new RangeError('GeometryExercises: loại bài tập không hợp lệ.');
+    }
+    const exercise = kind === 'quiz' ? lesson.quiz : lesson.examples[index];
+    if (!exercise) throw new RangeError(`GeometryExercises: không tìm thấy bài tập ${lesson.id}/${kind}/${index}.`);
+    const key = `${lesson.id}:${kind}${kind === 'example' ? `:${index}` : ''}`;
+    const spec = registries.get(grade)?.get(key);
+    if (!spec) return '';
+    return `<figure class="exercise-illustration" data-geometry-exercise="${escape(key)}"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 260" role="img" aria-label="${escape(`${exercise.question} ${spec.caption}`)}">${spec.body}</svg><figcaption>${window.MathFormat.html(spec.caption)}</figcaption></figure>`;
+  }
+
+  window.GeometryExercises = Object.freeze({ register, render });
+})();
+
+</script>
+<script>
+(function () {
+  'use strict';
+
+  const G = '#16766a', P = '#dceee3', O = '#e4ac62', I = '#213c44';
+  const text = (x, y, value, size = 14, color = I) =>
+    window.MathFormat.svgText(x, y, value, size, color);
+  const line = (x1, y1, x2, y2, color = G, dash = '') =>
+    `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${color}" stroke-width="2"${dash ? ` stroke-dasharray="${dash}"` : ''}/>`;
+  const polygon = (points, fill = P, stroke = G) =>
+    `<polygon points="${points.map(p => p.join(',')).join(' ')}" fill="${fill}" stroke="${stroke}" stroke-width="2"/>`;
+  const circle = (x, y, r, fill = 'none', stroke = G) =>
+    `<circle cx="${x}" cy="${y}" r="${r}" fill="${fill}" stroke="${stroke}" stroke-width="2"/>`;
+  const point = (x, y, name, dy = -13) =>
+    circle(x, y, 3, G) + (name ? text(x, y + dy, name) : '');
+  const arrow = (x1, y1, x2, y2, color = G) => {
+    const a = Math.atan2(y2 - y1, x2 - x1);
+    return line(x1, y1, x2, y2, color) + polygon([
+      [x2, y2],
+      [x2 - 8 * Math.cos(a - 0.4), y2 - 8 * Math.sin(a - 0.4)],
+      [x2 - 8 * Math.cos(a + 0.4), y2 - 8 * Math.sin(a + 0.4)]
+    ], color, color);
+  };
+  const right = (x, y, sx = 1, sy = -1) =>
+    `<path d="M ${x + sx * 9} ${y} v ${sy * 9} h ${-sx * 9}" fill="none" stroke="${O}" stroke-width="2"/>`;
+  const tick = (a, b, count = 1) => {
+    const dx = b[0] - a[0], dy = b[1] - a[1], length = Math.hypot(dx, dy);
+    return Array.from({ length: count }, (_, n) => {
+      const shift = (n - (count - 1) / 2) * 5;
+      const x = (a[0] + b[0]) / 2 + dx / length * shift;
+      const y = (a[1] + b[1]) / 2 + dy / length * shift;
+      return line(x - dy / length * 5, y + dx / length * 5,
+        x + dy / length * 5, y - dx / length * 5, O);
+    }).join('');
+  };
+  const dim = (x1, x2, y, label) =>
+    line(x1, y, x2, y, I) + line(x1, y - 4, x1, y + 4, I) +
+    line(x2, y - 4, x2, y + 4, I) + text((x1 + x2) / 2, y - 9, label);
+  const note = value => text(210, 242, value, 14);
+  const spec = (body, caption) => ({
+    body,
+    caption: `${caption} Hình minh họa, không theo tỉ lệ.`
+  });
+  const regularPoints = (n, cx, cy, r, start = -Math.PI / 2) =>
+    Array.from({ length: n }, (_, k) => [
+      cx + r * Math.cos(start + 2 * Math.PI * k / n),
+      cy + r * Math.sin(start + 2 * Math.PI * k / n)
+    ]);
+
+  function rectangle(length, width, question, square = false) {
+    const x = square ? 135 : 90, y = 55, w = square ? 150 : 240;
+    const h = square ? 150 : 135;
+    return polygon([[x, y], [x + w, y], [x + w, y + h], [x, y + h]]) +
+      (length ? dim(x, x + w, y - 17, length) : '') +
+      (width ? text(x - 35, y + h / 2, width) : '') +
+      (question ? note(question) : '');
+  }
+
+  function triangle(side, question, cx = 210, cy = 132, r = 96) {
+    const pts = regularPoints(3, cx, cy, r);
+    return polygon(pts) + pts.map((p, k) => tick(p, pts[(k + 1) % 3])).join('') +
+      point(...pts[2], 'A', 22) + point(...pts[1], 'B', 22) +
+      point(...pts[0], 'C') + text(cx, cy + r / 2 - 14, side) +
+      (question ? note(question) : '');
+  }
+
+  function hexagon(side, radius, question) {
+    const pts = regularPoints(6, 210, 125, 86, 0);
+    return polygon(pts) + pts.map((p, k) => tick(p, pts[(k + 1) % 6])).join('') +
+      (radius ? circle(210, 125, 86) + line(210, 125, 296, 125, O) +
+        point(210, 125, 'O', 20) + text(250, 115, radius, 13) : '') +
+      (side ? text(290, 78, side) : '') + note(question);
+  }
+
+  function parallelogram(base, side, height, bottomLabel, leftLabel, question) {
+    const scale = 17, h = (height || 4) * scale;
+    const shift = height ? Math.sqrt(side * side - height * height) * scale : 42;
+    const x = 70, y = 195, w = base * scale;
+    const pts = [[x, y], [x + w, y], [x + w + shift, y - h], [x + shift, y - h]];
+    let body = polygon(pts) + text(x + w / 2, y + 23, `${base} cm`) +
+      text(x + w + shift / 2 + 25, y - h / 2, `${side} cm`) +
+      point(...pts[0], 'A', 45) + point(...pts[1], 'B', 45) +
+      point(...pts[2], 'C') + point(...pts[3], 'D');
+    if (bottomLabel) body += text(x + shift + w / 2, y - h - 15, bottomLabel);
+    if (leftLabel) body += text(x + shift / 2 - 30, y - h / 2, leftLabel);
+    if (height) body += line(x + shift, y - h, x + shift, y, O, '4 3') +
+      right(x + shift, y) + text(x + shift + 30, y - h / 2, `${height} cm`);
+    return body + text(210, 25, question);
+  }
+
+  function trapezoid(base, top, leg, height, unit, question) {
+    const scale = 18, h = (height || Math.sqrt(leg * leg - ((base - top) / 2) ** 2)) * scale;
+    const left = 210 - base * scale / 2, rightX = 210 + base * scale / 2;
+    const inset = (base - top) * scale / 2, y = 187;
+    const pts = [[left, y], [rightX, y], [rightX - inset, y - h], [left + inset, y - h]];
+    return polygon(pts) + dim(left, rightX, 215, `${base} ${unit}`) +
+      text(210, y - h - 14, `${top} ${unit}`) +
+      text(left + inset / 2 - 26, y - h / 2, `${leg} ${unit}`) +
+      text(rightX - inset / 2 + 28, y - h / 2, height ? `${leg} ${unit}` : '?') +
+      (height ? line(left + inset, y - h, left + inset, y, O, '4 3') +
+        right(left + inset, y) + text(left + inset + 29, y - h / 2, `${height} ${unit}`) : '') +
+      note(question);
+  }
+
+  function rhombus(d1, d2, side, question) {
+    const rx = 110, ry = rx * d2 / d1;
+    return polygon([[100, 125], [210, 125 - ry], [320, 125], [210, 125 + ry]]) +
+      line(100, 125, 320, 125, O, '4 3') + line(210, 125 - ry, 210, 125 + ry, O, '4 3') +
+      text(210, 147, `${d1} cm`) + text(238, 99, `${d2} cm`) +
+      (side ? text(130, 125 - ry / 2 - 9, `${side} cm`) : '') + note(question);
+  }
+
+  function segment(points, lengths = [], total = '', rays = false, y = 132) {
+    const first = points[0][1], last = points[points.length - 1][1];
+    let body = rays ? arrow(first - 26, y, last + 32, y) : line(first, y, last, y);
+    body += points.map(([name, x]) => point(x, y, name)).join('');
+    body += lengths.map(([a, b, value]) => dim(points[a][1], points[b][1], y + 40, value)).join('');
+    if (total) body += dim(first, last, y - 47, total);
+    return body;
+  }
+
+  function angle(cx, cy, degrees, radius, names, label, size = 14) {
+    const a = degrees * Math.PI / 180;
+    const x = cx + radius * Math.cos(a), y = cy - radius * Math.sin(a), r = 25;
+    let body = arrow(cx, cy, cx + radius, cy) + arrow(cx, cy, x, y);
+    body += `<path d="M ${cx + r} ${cy} A ${r} ${r} 0 0 0 ${cx + r * Math.cos(a)} ${cy - r * Math.sin(a)}" fill="none" stroke="${O}" stroke-width="2"/>`;
+    if (names) {
+      body += point(cx, cy, names[1], 21) +
+        point(cx + radius * 0.78, cy, names[0], 21) +
+        point(cx + radius * 0.78 * Math.cos(a), cy - radius * 0.78 * Math.sin(a), names[2]);
+    }
+    if (label) body += text(cx + 45 * Math.cos(a / 2), cy - 45 * Math.sin(a / 2), label, size);
+    return body;
+  }
+
+  function centerNumberLine(a, center, unknown) {
+    const xA = 85, xO = 210, xB = 335, y = 125;
+    return arrow(40, y, 385, y) + point(xA, y, 'A') + point(xO, y, 'O') +
+      point(xB, y, 'B') + text(xA, 156, a) + text(xO, 156, center) +
+      text(xB, 156, unknown) + tick([xA, y], [xO, y]) + tick([xO, y], [xB, y]);
+  }
+
+  function fold(length, width) {
+    return polygon([[90, 60], [330, 60], [330, 200], [90, 200]]) +
+      polygon([[90, 60], [210, 60], [210, 200], [90, 200]], O) +
+      line(210, 49, 210, 210, G, '5 4') + dim(90, 330, 35, length) +
+      text(53, 137, width) + text(150, 128, 'Một mặt', 13) +
+      text(150, 151, 'S = ?') + arrow(295, 114, 232, 114, I) +
+      dim(90, 210, 225, '?') + text(300, 240, 'Nếp gấp ở giữa', 12);
+  }
+
+  function shapeChoices() {
+    return polygon([[30, 45], [155, 45], [155, 105], [30, 105]]) +
+      text(92, 130, 'Chữ nhật', 12) +
+      polygon(regularPoints(3, 310, 80, 46)) + text(310, 142, 'Tam giác đều', 12) +
+      polygon([[30, 207], [137, 207], [157, 157], [50, 157]]) +
+      text(93, 231, 'Bình hành', 12) + circle(310, 187, 36, P) +
+      text(310, 241, 'Hình tròn', 12);
+  }
+
+  const registry = {
+    'v1-c2-practice2:example:0': spec(
+      segment([['', 65], ['', 265]], [], '84 cm', false, 84) +
+      segment([['', 65], ['', 365]], [], '126 cm', false, 172) +
+      note('Đoạn cắt dài nhất = ?; số đoạn = ?'),
+      'Hai sợi dây dài 84 cm và 126 cm cần được cắt thành các đoạn bằng nhau, không thừa.'),
+
+    'v1-b13:example:1': spec(
+      centerNumberLine('−5', '0', '?') + dim(85, 335, 195, 'AB = ? đơn vị'),
+      'A biểu diễn −5; B đối xứng với A qua gốc 0 trên trục số.'),
+
+    'v1-b18:example:0': spec(triangle('7 cm', 'Độ dài dây quanh khung = ?'),
+      'Khung tam giác đều có cạnh 7 cm.'),
+    'v1-b18:example:1': spec(hexagon('Cạnh = ?', '4 cm', 'Tổng độ dài sáu cạnh = ?'),
+      'Lục giác đều được dựng trên đường tròn tâm O, bán kính 4 cm.'),
+    'v1-b18:quiz': spec(rectangle('', '', 'Cạnh và góc của hình vuông có đặc điểm gì?', true),
+      'Hình vuông dùng để xét các nhận định về cạnh, góc và đường chéo.'),
+
+    'v1-b19:example:0': spec(parallelogram(9, 5, null, 'CD = ?', 'DA = ?', 'Tổng độ dài bốn cạnh = ?'),
+      'Hình bình hành ABCD có AB = 9 cm, BC = 5 cm.'),
+    'v1-b19:example:1': spec(trapezoid(12, 6, 5, null, 'cm', 'Chu vi = ?; chiều cao có bằng 5 cm?'),
+      'Hình thang cân có hai đáy 12 cm, 6 cm và một cạnh bên 5 cm; chưa cho chiều cao.'),
+    'v1-b19:quiz': spec(
+      polygon([[85, 125], [210, 55], [335, 125], [210, 195]]) +
+      note('Đặc điểm nào luôn đúng với hình thoi?'),
+      'Một hình thoi không vuông để xét các nhận định; không có số đo nào được cho.'),
+
+    'v1-b20:example:0': spec(parallelogram(11, 7, 6, '', '', 'P = ?; S = ?'),
+      'Tấm bìa hình bình hành có đáy 11 cm, cạnh bên 7 cm và chiều cao tương ứng 6 cm.'),
+    'v1-b20:example:1': spec(trapezoid(14, 8, 5, 4, 'm', 'P = ?; S = ?'),
+      'Vườn hình thang cân có hai đáy 14 m, 8 m, hai cạnh bên 5 m và chiều cao 4 m.'),
+    'v1-b20:quiz': spec(rhombus(10, 6, null, 'S = ? cm²'),
+      'Hình thoi có hai đường chéo dài 10 cm và 6 cm.'),
+
+    'v1-c4-practice1:example:0': spec(rectangle('1 m', '60 cm', 'P = ? cm; S = ? cm²'),
+      'Tấm bảng hình chữ nhật dài 1 m, rộng 60 cm.'),
+    'v1-c4-practice1:example:1': spec(
+      polygon([[80, 65], [248, 65], [248, 113], [296, 113], [296, 209], [80, 209]]) +
+      line(248, 65, 296, 65, O, '4 3') + line(296, 65, 296, 113, O, '4 3') +
+      dim(80, 296, 39, '18 cm') + text(45, 145, '12 cm') +
+      text(273, 89, 'Bỏ', 12) + text(335, 103, '4 cm') + note('Diện tích phần còn lại = ?'),
+      'Bìa chữ nhật 18 cm × 12 cm bị cắt bỏ hình vuông cạnh 4 cm ở góc trên bên phải.'),
+    'v1-c4-practice1:quiz': spec(parallelogram(9, 5, 4, '', '', 'S = ? cm²'),
+      'Hình bình hành có đáy 9 cm, chiều cao ứng với đáy 4 cm và cạnh bên 5 cm.'),
+
+    'v1-c4-review:example:0': spec(
+      rectangle('3 m', '2 m', 'Số miếng vuông để phủ kín = ?') +
+      polygon([[90, 55], [130, 55], [130, 95], [90, 95]], O) +
+      text(165, 83, '50 cm', 12),
+      'Mảng tường chữ nhật 3 m × 2 m được phủ kín bằng các miếng vuông cạnh 50 cm; một miếng được tô màu.'),
+    'v1-c4-review:example:1': spec(rhombus(8, 6, 5, 'Dây viền = ?; diện tích giấy = ?'),
+      'Hình thoi có cạnh 5 cm, hai đường chéo 6 cm và 8 cm.'),
+    'v1-c4-review:quiz': spec(hexagon('3 cm', '', 'Chu vi = ?'),
+      'Lục giác đều có mỗi cạnh dài 3 cm.'),
+
+    'v1-b21:example:0': spec(rectangle('10 cm', '6 cm', 'Các trục đối xứng ở đâu?'),
+      'Tấm bìa hình chữ nhật dài 10 cm, rộng 6 cm, không có họa tiết.'),
+    'v1-b21:example:1': spec(
+      line(210, 35, 210, 214, O, '5 4') + text(225, 42, 'd') +
+      line(85, 125, 335, 125) + right(210, 125) +
+      point(85, 125, 'A') + point(335, 125, 'B') +
+      dim(85, 210, 173, '3 cm') + dim(210, 335, 173, '?') +
+      dim(85, 335, 212, 'AB = ?'),
+      'A cách trục gấp d một đoạn vuông góc 3 cm; B là điểm đối xứng của A qua d.'),
+    'v1-b21:quiz': spec(rectangle('', '', 'Số trục đối xứng = ?', true),
+      'Hình vuông không có họa tiết; các trục đối xứng chưa được vẽ.'),
+
+    'v1-b22:example:0': spec(
+      polygon([[75, 185], [290, 185], [345, 65], [130, 65]]) +
+      line(75, 185, 345, 65, O) + line(290, 185, 130, 65, O) +
+      point(75, 185, 'A', 23) + point(290, 185, 'B', 23) +
+      point(345, 65, 'C') + point(130, 65, 'D') + point(210, 125, 'O', 23) +
+      note('Quay 180° quanh O: A → ?; B → ?'),
+      'Hai đường chéo hình bình hành ABCD cắt nhau tại O; xét phép quay nửa vòng quanh O.'),
+    'v1-b22:example:1': spec(centerNumberLine('−3', '2', '?') + note('B là ảnh của A qua tâm O'),
+      'Trên trục số, O biểu diễn 2, A biểu diễn −3; B đối xứng với A qua O.'),
+    'v1-b22:quiz': spec(shapeChoices() + text(210, 23, 'Hình nào không có tâm đối xứng?'),
+      'Bốn hình để so sánh: chữ nhật, tam giác đều, bình hành và hình tròn, đều không có họa tiết.'),
+
+    'v1-c5-practice1:example:0': spec(
+      polygon(regularPoints(3, 105, 110, 74)) +
+      polygon([[230, 70], [385, 70], [385, 165], [230, 165]]) +
+      text(105, 185, 'Tam giác đều', 13) + text(307, 185, 'Chữ nhật không vuông', 12) +
+      note('Trục đối xứng? Tâm đối xứng?'),
+      'So sánh một tam giác đều và một hình chữ nhật không vuông; cả hai không có trang trí.'),
+    'v1-c5-practice1:example:1': spec(
+      segment([['A', 70], ['O', 210], ['B', 350]]) +
+      text(70, 165, '1 cm') + text(210, 165, '? cm') + text(350, 165, '9 cm') +
+      tick([70, 132], [210, 132]) + tick([210, 132], [350, 132]) +
+      note('Các vị trí tính từ cùng một mốc'),
+      'A ở vị trí 1 cm, B ở vị trí 9 cm trên cùng một đường thẳng; O là tâm đối xứng cần tìm.'),
+    'v1-c5-practice1:quiz': spec(
+      polygon([[100, 175], [275, 175], [320, 75], [145, 75]]) +
+      point(210, 125, 'O', 23) + text(210, 35, 'Kiểm tra tâm O bằng phép biến đổi nào?') +
+      text(210, 224, 'Gấp? Quay? Dịch chuyển?', 14),
+      'Một mẫu hình bình hành và điểm O được dùng để xét cách kiểm tra tâm đối xứng.'),
+
+    'v1-c5-review:example:0': spec(
+      polygon([[135, 45], [285, 45], [285, 195], [135, 195]]) +
+      circle(210, 45, 6, G) + circle(210, 195, 6, G) +
+      line(135, 45, 285, 195, O, '5 4') + line(285, 45, 135, 195, O, '5 4') +
+      note('Hai đường chéo còn là trục của cả mẫu?'),
+      'Hai chấm giống nhau ở trung điểm cạnh trên và cạnh dưới hình vuông. Nét đứt là hai đường chéo đang được xét, chưa khẳng định là trục.'),
+    'v1-c5-review:example:1': spec(
+      arrow(50, 130, 370, 130) + arrow(210, 215, 210, 40) +
+      point(210, 130, 'O', 22) + circle(310, 80, 5, G) + text(325, 67, 'A') +
+      line(310, 80, 310, 130, O, '4 3') + line(210, 80, 310, 80, O, '4 3') +
+      text(260, 68, '2 cm') + text(347, 110, '1 cm') +
+      note('Chấm đối xứng qua O ở đâu?'),
+      'Chấm đã có nằm bên phải O 2 cm và phía trên O 1 cm; cần bổ sung chấm giống hệt để mẫu có tâm O.'),
+    'v1-c5-review:quiz': spec(hexagon('', '', 'Số trục = ?; có tâm đối xứng không?'),
+      'Lục giác đều không có trang trí; chưa vẽ các trục hay tâm đối xứng.'),
+
+    'v1-activity1:example:0': spec(fold('24 cm', '16 cm'),
+      'Bìa chữ nhật 24 cm × 16 cm được gấp ở giữa chiều 24 cm; phần tô màu biểu diễn một mặt thiệp.'),
+    'v1-activity1:example:1': spec(
+      rectangle('6 m', '4 m', 'Số viên lát kín = ?; mua thêm 8 viên') +
+      polygon([[90, 55], [110, 55], [110, 75], [90, 75]], O) +
+      text(155, 81, '50 cm', 12),
+      'Sàn chữ nhật 6 m × 4 m được lát bằng gạch vuông cạnh 50 cm, không tính khe; một viên được tô màu.'),
+    'v1-activity1:quiz': spec(fold('20 cm', '14 cm'),
+      'Bìa chữ nhật 20 cm × 14 cm gấp đôi theo chiều 20 cm; cần tìm diện tích một mặt sau gấp.'),
+    'v1-activity2:example:0': spec(triangle('AB = 5 cm', 'Chu vi tam giác đều = ?'),
+      'Dựng tam giác đều trên đoạn AB dài 5 cm.'),
+    'v1-activity2:example:1': spec(
+      rectangle('AB = 4 cm', '', 'S = ? cm²', true) + point(135, 55, 'A') + point(285, 55, 'B'),
+      'Hình vuông có cạnh AB dài 4 cm, cần tính diện tích trước khi kiểm tra bằng phần mềm.'),
+    'v1-activity2:quiz': spec(
+      segment([['A', 110], ['B', 310]]) + text(210, 65, 'Polygon(A, B, 4)', 18) +
+      note('Hình được dựng là hình gì?'),
+      'Hai điểm A, B phân biệt là đầu vào của lệnh dựng đa giác; chưa vẽ kết quả.'),
+
+    'v2-c6-end:example:1': spec(
+      polygon([[55, 60], [365, 60], [365, 93], [55, 93]]) +
+      dim(55, 365, 37, '48 m') +
+      polygon([[55, 60], [132.5, 60], [132.5, 93], [55, 93]], O) +
+      text(94, 122, 'Cắt 1/4', 13) +
+      line(132.5, 93, 132.5, 164, I, '3 3') +
+      polygon([[132.5, 164], [365, 164], [365, 197], [132.5, 197]]) +
+      polygon([[132.5, 164], [184.1667, 164], [184.1667, 197], [132.5, 197]], O) +
+      text(249, 149, 'Cắt tiếp 2/9 phần còn lại', 13) + text(274, 188, '? m') +
+      note('Hai lần cắt dùng hai toàn bộ khác nhau'),
+      'Cuộn dây ban đầu dài 48 m; cắt 1/4 cuộn, rồi cắt 2/9 phần còn lại.'),
+    'v2-b31:example:0': spec(
+      polygon([[65, 60], [158, 60], [158, 85], [65, 85]], O) +
+      dim(65, 158, 108, '45 cm') +
+      polygon([[65, 156], [375, 156], [375, 181], [65, 181]]) +
+      dim(65, 375, 207, '1,5 m') + note('Tỉ số phần trăm hai độ dài = ?'),
+      'Hai dải vải có độ dài 45 cm và 1,5 m; cần so sánh độ dài bằng tỉ số phần trăm.'),
+
+    'v2-b32:example:0': spec(
+      line(40, 145, 380, 145) + point(90, 145, 'A') + point(200, 145, 'B') +
+      point(305, 145, 'C') + point(260, 65, 'D') + note('Bộ ba nào chắc chắn thẳng hàng?'),
+      'A, B phân biệt; C thuộc đường thẳng AB, D không thuộc đường thẳng AB. Vị trí C trên hình chỉ là một trường hợp.'),
+    'v2-b32:example:1': spec(
+      line(65, 65, 350, 207) + line(80, 205, 340, 75) +
+      point(210, 137.25, 'P', 25) + text(70, 51, 'm') + text(343, 64, 'n') +
+      note('Có thể có thêm giao điểm Q khác P?'),
+      'Hai đường thẳng phân biệt m, n cùng đi qua P; Q là giao điểm thứ hai giả định, không được đặt như một dữ kiện.'),
+    'v2-b32:quiz': spec(
+      point(105, 165, 'A') + point(315, 90, 'B') +
+      note('Qua A và B có bao nhiêu đường thẳng?'),
+      'Chỉ cho hai điểm phân biệt A và B; chưa vẽ đường thẳng cần xét.'),
+
+    'v2-b33:example:0': spec(
+      arrow(210, 130, 40, 130) + arrow(210, 130, 380, 130) +
+      point(85, 130, 'A') + point(210, 130, 'M') + point(335, 130, 'B') +
+      note('Quan hệ giữa tia MA và tia MB?'),
+      'Ba điểm trên đường thẳng có thứ tự A, M, B; hai tia đang xét cùng gốc M.'),
+    'v2-b33:example:1': spec(
+      arrow(70, 132, 380, 132) + point(70, 132, 'O') + point(170, 132, 'C') +
+      point(290, 132, 'D') + note('Tia OC và tia OD có trùng nhau?'),
+      'Các điểm phân biệt có thứ tự O, C, D trên cùng đường thẳng.'),
+    'v2-b33:quiz': spec(
+      segment([['A', 80], ['B', 210], ['C', 340]], [], '', true) +
+      note('Cặp tia nào đối nhau?'),
+      'B nằm giữa A và C; cần xét gốc và hướng của các cặp tia trong đáp án.'),
+
+    'v2-b34:example:0': spec(
+      segment([['A', 65], ['M', 182.47], ['B', 355]], [[0, 1, '3,2 cm'], [1, 2, '4,7 cm']], 'AB = ?'),
+      'M nằm giữa A và B, AM = 3,2 cm, MB = 4,7 cm.'),
+    'v2-b34:example:1': spec(
+      line(45, 154, 375, 154) +
+      Array.from({ length: 8 }, (_, k) =>
+        line(60 + k * 42, 154, 60 + k * 42, 166, I) + text(60 + k * 42, 189, k, 12)).join('') +
+      segment([['A', 118.8], ['B', 345.6]], [], 'AB = ?', false, 101) +
+      line(118.8, 101, 118.8, 165, O, '3 3') + line(345.6, 101, 345.6, 165, O, '3 3') +
+      text(118.8, 215, '1,4 cm') + text(345.6, 215, '6,8 cm'),
+      'Hai đầu đoạn thẳng ứng với vạch 1,4 cm và 6,8 cm trên thước, không bắt đầu từ vạch 0.'),
+    'v2-b34:quiz': spec(
+      segment([['P', 65], ['N', 185.83], ['Q', 355]], [[0, 1, '5 cm'], [1, 2, '? cm']], '12 cm'),
+      'N nằm giữa P và Q, PQ = 12 cm, PN = 5 cm.'),
+
+    'v2-b35:example:0': spec(
+      segment([['A', 65], ['M', 210], ['B', 355]], [[0, 1, '? cm'], [1, 2, '? cm']], '9 cm') +
+      tick([65, 132], [210, 132]) + tick([210, 132], [355, 132]),
+      'M là trung điểm đoạn AB dài 9 cm; hai dấu gạch chỉ hai đoạn bằng nhau đã cho.'),
+    'v2-b35:example:1': spec(
+      segment([['O', 55], ['A', 115], ['M', 235], ['B', 355]], [], '', true) +
+      dim(55, 115, 93, '2 cm') + dim(55, 235, 55, '6 cm') +
+      dim(55, 355, 189, '10 cm') + note('M có là trung điểm AB?'),
+      'A, B thuộc tia Ox, OA = 2 cm, OB = 10 cm; M thuộc AB và OM = 6 cm.'),
+    'v2-b35:quiz': spec(
+      line(35, 90, 175, 90) + point(35, 90, 'A', 22) + point(175, 90, 'B', 22) +
+      point(105, 38, 'M') + line(35, 90, 105, 38, O, '4 3') +
+      line(175, 90, 105, 38, O, '4 3') +
+      text(105, 139, 'M ngoài đường thẳng AB', 11) +
+      segment([['A', 240], ['M', 280], ['B', 385]], [], '', false, 90) +
+      text(312, 139, 'M nằm giữa A, B', 12) +
+      note('Điều kiện nào đủ để M là trung điểm?'),
+      'Hai vị trí minh họa để phân biệt điều kiện nằm giữa với điều kiện cách đều; chưa đánh dấu trường hợp nào là trung điểm.'),
+
+    'v2-c8-review1:example:0': spec(
+      segment([['O', 65], ['A', 173.75], ['B', 355]], [[0, 1, '3 cm'], [1, 2, '?']], 'OB = 8 cm', true) +
+      note('A có là trung điểm OB?'),
+      'A và B thuộc tia Ox, OA = 3 cm, OB = 8 cm.'),
+    'v2-c8-review1:example:1': spec(
+      segment([['A', 50], ['M', 130], ['B', 210], ['C', 370]], [[0, 2, '6 cm'], [2, 3, '6 cm']], 'AC = ?') +
+      tick([50, 132], [130, 132]) + tick([130, 132], [210, 132]) +
+      dim(130, 370, 215, 'MC = ?'),
+      'A, B, C thẳng hàng theo thứ tự, AB = BC = 6 cm; M là trung điểm AB.'),
+    'v2-c8-review1:quiz': spec(
+      segment([['O', 65], ['A', 210], ['B', 355]], [[0, 1, '4 cm']], 'OB = 8 cm', true) +
+      note('A có vai trò gì đối với OB?'),
+      'A, B thuộc tia Ox, OA = 4 cm và OB = 8 cm; không bổ sung kết luận về A.'),
+
+    'v2-b36:example:0': spec(angle(125, 184, 60, 190, ['P', 'M', 'Q'], '?') +
+      note('Đỉnh? Hai cạnh? Hai cách gọi tên?'),
+      'Hai tia MP và MQ tạo một góc chung gốc M; không cho số đo góc.'),
+    'v2-b36:example:1': spec(
+      angle(210, 130, 180, 160, ['B', 'O', 'A'], '?') + note('Góc AOB là góc gì?'),
+      'A, O, B là ba điểm phân biệt thẳng hàng, O nằm giữa A và B.'),
+    'v2-b36:quiz': spec(angle(130, 190, 68, 190, ['R', 'S', 'T'], '?') +
+      note('Đỉnh của góc RST là điểm nào?'),
+      'Góc được đặt tên RST; các điểm R và T nằm trên hai cạnh.'),
+
+    'v2-b37:example:0': spec(
+      `<path d="M 60 200 A 150 150 0 0 1 360 200" fill="none" stroke="${G}" stroke-width="2"/>` +
+      Array.from({ length: 19 }, (_, k) => {
+        const a = k * Math.PI / 18;
+        return line(210 + 142 * Math.cos(a), 200 - 142 * Math.sin(a),
+          210 + 150 * Math.cos(a), 200 - 150 * Math.sin(a), I);
+      }).join('') +
+      angle(210, 200, 40, 150, null, '?') +
+      text(371, 218, '0°', 12) + text(48, 218, '180°', 12) +
+      text(335, 81, '40° / 140°', 13) + note('Đọc thang bắt đầu từ bên phải'),
+      'Cạnh đầu trùng vạch 0° bên phải; cạnh kia qua vạch mang hai số 40° và 140° trên hai thang.'),
+    'v2-b37:example:1': spec(
+      angle(50, 108, 90, 70, null, '') + text(83, 136, '90°') +
+      angle(220, 108, 128, 70, null, '') + text(222, 136, '128°') +
+      angle(210, 202, 180, 90, null, '') + text(210, 224, '180°') +
+      text(210, 25, 'Phân loại ba góc đã cho'),
+      'Ba góc cần phân loại có số đo 90°, 128° và 180°.'),
+    'v2-b37:quiz': spec(
+      angle(62, 103, 89, 80, null, '') + text(100, 128, '89°') +
+      angle(273, 103, 90, 80, null, '') + text(311, 128, '90°') +
+      angle(62, 214, 91, 73, null, '') + text(100, 242, '91°') +
+      angle(310, 214, 180, 75, null, '') + text(310, 242, '180°'),
+      'Bốn góc tương ứng bốn số đo trong lựa chọn; chưa ghi tên loại góc.'),
+
+    'v2-c8-review2:example:0': spec(
+      angle(65, 178, 72, 120, ['A', 'B', 'C'], '72°', 12) +
+      angle(285, 178, 108, 110, ['D', 'E', 'F'], '108°', 12) +
+      note('Xác định đỉnh; so sánh hai góc'),
+      'Góc ABC bằng 72°, góc DEF bằng 108°; mỗi chữ giữa tên góc là một điểm đã ghi trên hình.'),
+    'v2-c8-review2:example:1': spec(
+      angle(205, 185, 135, 150, null, '135°') + point(205, 185, 'O', 22) +
+      text(370, 189, 'x') + text(89, 70, 'y') + note('Mô tả cách dựng và phân loại'),
+      'Góc xOy cần dựng có số đo 135°, tia Ox hướng sang phải.'),
+    'v2-c8-review2:quiz': spec(
+      angle(60, 184, 65, 100, null, '65°', 12) +
+      angle(235, 184, 65, 160, null, '65°', 12) +
+      note('So sánh hai góc'),
+      'Hai góc cùng số đo 65° được vẽ với phần cạnh nhìn thấy dài khác nhau.'),
+
+    'v2-c8-end:example:0': spec(
+      arrow(210, 132, 32, 132) + arrow(210, 132, 388, 132) +
+      point(85, 132, 'B') + point(210, 132, 'O') + point(385, 132, 'A') +
+      text(32, 160, 'y') + text(396, 160, 'x') +
+      dim(85, 210, 182, '2,5 cm') + dim(210, 385, 182, '3,5 cm') +
+      dim(85, 385, 79, 'AB = ?') + note('Góc AOB = ?'),
+      'A thuộc tia Ox, B thuộc tia Oy đối của Ox; OA = 3,5 cm và OB = 2,5 cm.'),
+    'v2-c8-end:example:1': spec(
+      arrow(210, 132, 35, 132) + arrow(210, 132, 385, 132) +
+      segment([['P', 70], ['O', 210], ['Q', 350]], [[0, 1, '4 cm'], [1, 2, '4 cm']], 'PQ = ?') +
+      note('O có là trung điểm PQ?'),
+      'P, Q lần lượt nằm trên hai tia đối nhau gốc O, OP = OQ = 4 cm.'),
+    'v2-c8-end:quiz': spec(
+      segment([['A', 60], ['O', 145.71], ['B', 360]], [[0, 1, '2 cm'], [1, 2, '5 cm']]) +
+      text(210, 63, 'Góc AOB = 180°') + note('O có là trung điểm AB?'),
+      'Góc AOB bằng 180°, OA = 2 cm và OB = 5 cm; chưa kết luận về trung điểm.'),
+
+    'v2-activity-geogebra:example:0': spec(
+      segment([['A', 80], ['M', 180], ['B', 280]], [[0, 1, '?'], [1, 2, '?']], '8 đơn vị', false, 85) +
+      tick([80, 85], [180, 85]) + tick([180, 85], [280, 85]) +
+      segment([['A', 80], ['M', 217.5], ['B', 355]], [[0, 1, '?'], [1, 2, '?']], '', false, 188) +
+      tick([80, 188], [217.5, 188]) + tick([217.5, 188], [355, 188]) +
+      text(210, 155, 'Sau khi kéo: AB = 11 đơn vị', 13),
+      'Trước khi kéo, AB dài 8 đơn vị; sau khi kéo B, AB dài 11 đơn vị. M luôn được dựng là trung điểm.'),
+    'v2-activity-geogebra:example:1': spec(
+      arrow(55, 195, 375, 195) + arrow(105, 223, 105, 40) +
+      point(105, 195, 'O', 22) + point(315, 195, 'A', 22) + point(105, 55, 'B') +
+      text(315, 178, '(3; 0)', 13) + text(145, 61, '(0; 2)', 13) +
+      text(66, 236, '(0; 0)', 12) + text(205, 141, 'Góc AOB = ?') +
+      text(388, 200, 'x') + text(106, 28, 'y'),
+      'Trên hệ trục vuông góc, A = (3; 0), O = (0; 0), B = (0; 2); cần đo góc nhỏ AOB.'),
+    'v2-activity-geogebra:quiz': spec(
+      angle(135, 185, 64, 180, ['A', 'B', 'C'], '?') +
+      note('Thứ tự chọn ba điểm để đo góc đỉnh B?'),
+      'Hai cạnh góc chung gốc B đi qua A và C; chưa ghi thứ tự chọn điểm trong phần mềm.'),
+
+    'v2-year-review:example:1': spec(
+      polygon([[85, 70], [325, 70], [325, 190], [85, 190]]) +
+      point(85, 70, 'A') + point(205, 70, 'M') + point(325, 70, 'B') +
+      dim(85, 325, 35, '12 m') + text(50, 139, '8 m') +
+      tick([85, 70], [205, 70]) + tick([205, 70], [325, 70]) +
+      text(205, 124, 'P = ?; S = ?') + text(205, 154, 'AM = ?') +
+      text(210, 216, '40 lần tung; 18 lần ngửa', 13) +
+      text(210, 242, 'Xác suất thực nghiệm ngửa = ?', 13),
+      'Sân chữ nhật 12 m × 8 m, M là trung điểm cạnh dài AB. Phần dữ kiện kèm theo: 18 lần ngửa trong 40 lần tung. Nét dọc được thu gọn để dành chỗ ghi dữ kiện.')
+  };
+
+  window.GeometryExercises.register(6, registry);
+})();
+
+</script>
+<script>
+(function () {
+  'use strict';
+
+  const C = { green: '#16766a', pale: '#dceee3', orange: '#e4ac62', ink: '#213c44' };
+  const registry = {};
+  const rad = n => n * Math.PI / 180;
+  const add = (a, b) => [a[0] + b[0], a[1] + b[1]];
+  const sub = (a, b) => [a[0] - b[0], a[1] - b[1]];
+  const mul = (a, k) => [a[0] * k, a[1] * k];
+  const mid = (a, b) => mul(add(a, b), 0.5);
+  const distance = (a, b) => Math.hypot(...sub(a, b));
+  const unit = a => mul(a, 1 / Math.hypot(...a));
+  const text = (x, y, value, size = 15, anchor = 'middle') =>
+    window.MathFormat.svgText(x, y, value, size, C.ink, anchor);
+  const line = (a, b, color = C.green, dash = '') =>
+    `<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="${color}" stroke-width="2"${dash ? ` stroke-dasharray="${dash}"` : ''}/>`;
+  const polygon = (points, fill = C.pale) =>
+    `<polygon points="${points.map(p => p.join(',')).join(' ')}" fill="${fill}" stroke="${C.green}" stroke-width="2" stroke-linejoin="round"/>`;
+  const dot = p => `<circle cx="${p[0]}" cy="${p[1]}" r="3" fill="${C.ink}"/>`;
+  const rect = (x, y, w, h, fill = C.pale) => polygon([[x, y], [x + w, y], [x + w, y + h], [x, y + h]], fill);
+  const note = value => text(210, 242, value, 15);
+  function put(key, body, caption) {
+    if (registry[key]) throw new Error(`Trùng hình Toán 7: ${key}`);
+    registry[key] = { body, caption: `${caption} Hình minh họa, không theo tỉ lệ.` };
+  }
+  function tick(a, b, count = 1) {
+    const u = unit(sub(b, a)), v = [-u[1] * 5, u[0] * 5];
+    let out = '';
+    for (let i = 0; i < count; i++) {
+      const p = add(mid(a, b), mul(u, (i - (count - 1) / 2) * 5));
+      out += line(sub(p, v), add(p, v), C.ink);
+    }
+    return out;
+  }
+  function right(p, a, b, size = 10) {
+    const u = mul(unit(sub(a, p)), size), v = mul(unit(sub(b, p)), size);
+    return `<path d="M${add(p, u)} L${add(add(p, u), v)} L${add(p, v)}" fill="none" stroke="${C.ink}" stroke-width="1.5"/>`;
+  }
+  function angle(p, a, b, label = '', radius = 23, labelRadius = radius + 17) {
+    let start = Math.atan2(a[1] - p[1], a[0] - p[0]);
+    let delta = Math.atan2(b[1] - p[1], b[0] - p[0]) - start;
+    while (delta > Math.PI) delta -= 2 * Math.PI;
+    while (delta < -Math.PI) delta += 2 * Math.PI;
+    const point = (r, t) => [p[0] + r * Math.cos(t), p[1] + r * Math.sin(t)];
+    const s = point(radius, start), e = point(radius, start + delta);
+    const l = point(labelRadius, start + delta / 2);
+    return `<path d="M${s} A${radius},${radius} 0 0 ${delta > 0 ? 1 : 0} ${e}" fill="none" stroke="${C.orange}" stroke-width="2"/>` +
+      (label ? text(l[0], l[1] + 5, label, 14) : '');
+  }
+  function vertex(p, name, center, offset = 19) {
+    const q = add(p, mul(unit(sub(p, center)), offset));
+    return dot(p) + text(q[0], q[1] + 5, name);
+  }
+  function triangle(points, names = 'ABC', labels = [], ticks = [], rightIndex = -1) {
+    const center = mul(points.reduce(add, [0, 0]), 1 / 3);
+    let out = polygon(points);
+    points.forEach((p, i) => {
+      out += vertex(p, names[i], center);
+      if (i === rightIndex) out += right(p, points[(i + 1) % 3], points[(i + 2) % 3]);
+      else if (labels[i]) out += angle(p, points[(i + 1) % 3], points[(i + 2) % 3], labels[i]);
+    });
+    ticks.forEach(([i, j, count]) => { out += tick(points[i], points[j], count); });
+    return out;
+  }
+  // Coordinates are derived from angles or side lengths, not from the displayed answer.
+  function fit(points, box = [65, 38, 290, 162]) {
+    const xs = points.map(p => p[0]), ys = points.map(p => p[1]);
+    const minX = Math.min(...xs), minY = Math.min(...ys);
+    const w = Math.max(...xs) - minX, h = Math.max(...ys) - minY;
+    const scale = Math.min(box[2] / w, box[3] / h);
+    return points.map(p => [box[0] + (box[2] - w * scale) / 2 + (p[0] - minX) * scale,
+      box[1] + (box[3] - h * scale) / 2 + (p[1] - minY) * scale]);
+  }
+  function angles(a, b, box) {
+    const ac = Math.sin(rad(b)) / Math.sin(rad(180 - a - b));
+    return fit([[0, 0], [1, 0], [ac * Math.cos(rad(a)), -ac * Math.sin(rad(a))]], box);
+  }
+  function sides(ab, bc, ca, box) {
+    const x = (ab * ab + ca * ca - bc * bc) / (2 * ab);
+    return fit([[0, 0], [ab, 0], [x, -Math.sqrt(ca * ca - x * x)]], box);
+  }
+  function sideLabel(a, b, value, center, offset = 17) {
+    const m = mid(a, b), d = sub(b, a), n = unit([-d[1], d[0]]);
+    const sign = (m[0] - center[0]) * n[0] + (m[1] - center[1]) * n[1] >= 0 ? 1 : -1;
+    const p = add(m, mul(n, offset * sign));
+    return text(p[0], p[1] + 5, value, 14);
+  }
+  function sideLabels(p, values) {
+    const center = mul(p.reduce(add, [0, 0]), 1 / 3);
+    return values.map((value, i) => value ? sideLabel(p[i], p[(i + 1) % 3], value, center) : '').join('');
+  }
+  function twoTriangles(config) {
+    const boxes = [[30, 48, 150, 140], [240, 48, 150, 140]];
+    let out = '';
+    boxes.forEach((box, k) => {
+      const p = config.sides ? sides(...config.sides, box) : angles(...config.angles, box);
+      out += triangle(p, (config.names || ['ABC', 'DEF'])[k],
+        (config.labels || [[], []])[k], config.ticks || [], config.right === undefined ? -1 : config.right);
+      if (config.sideLabels) out += sideLabels(p, config.sideLabels[k]);
+    });
+    return out + (config.note ? note(config.note) : '');
+  }
+  function intersect(theta, known, oppositeOnly = false) {
+    const o = [210, 127], ray = a => [210 + 165 * Math.cos(rad(a)), 127 - 105 * Math.sin(rad(a))];
+    // Use one uniform scale so the angle really is theta.
+    const p = a => [o[0] + 125 * Math.cos(rad(a)), o[1] - 125 * Math.sin(rad(a))];
+    let out = line(ray(0), ray(180)) + line(p(theta), p(theta + 180)) + dot(o) + text(221, 150, 'O');
+    out += angle(o, p(0), p(theta), known) + angle(o, p(180), p(theta + 180), '?');
+    if (!oppositeOnly) out += angle(o, p(theta), p(180), '?', 28) + angle(o, p(theta + 180), p(0), '?', 28);
+    return out;
+  }
+  function adjacent(theta, first, second, extra = '') {
+    const o = [210, 190], x = [370, 190], y = [50, 190];
+    const t = [210 + 150 * Math.cos(rad(theta)), 190 - 150 * Math.sin(rad(theta))];
+    return line(x, y) + line(o, t) + dot(o) + text(210, 213, 'O') +
+      angle(o, x, t, first, 31, 57) + angle(o, t, y, second, 42, 68) + note(extra);
+  }
+  function bisector(degrees, given, names = ['x', 'y', 't']) {
+    const o = [100, 202], ray = a => [100 + 245 * Math.cos(rad(a)), 202 - 170 * Math.sin(rad(a))];
+    const end = a => [100 + 175 * Math.cos(rad(a)), 202 - 175 * Math.sin(rad(a))];
+    const x = end(0), y = end(degrees), t = end(degrees / 2);
+    return line(o, x) + line(o, y) + line(o, t, C.orange) +
+      text(85, 220, 'O') + text(x[0] + 13, x[1] + 5, names[0]) +
+      text(y[0], y[1] - 12, names[1]) + text(t[0] + 14, t[1], names[2]) +
+      angle(o, x, t, '?', 40, 62) + angle(o, t, y, '', 40) +
+      angle(o, x, y, '', 90) + text(ray(degrees / 2)[0] + 20, 32, given, 16) +
+      note('Ot là tia phân giác');
+  }
+  function transversal(theta, mode, first, second, given = '') {
+    const top = [240, 75], h = 100, bottom = [240 - h / Math.tan(rad(theta)), 175];
+    const u = [Math.cos(rad(theta)), -Math.sin(rad(theta))];
+    const end = (p, k) => add(p, mul(u, k));
+    const east = p => add(p, [100, 0]), west = p => add(p, [-100, 0]);
+    let out = line([35, 75], [385, 75]) + line([35, 175], [385, 175]) +
+      line(end(bottom, -42), end(top, 42), C.ink) + text(387, 66, 'a') +
+      text(387, 166, 'b') + text(end(top, 52)[0] + 12, end(top, 52)[1], 'c');
+    if (mode === 'alternate') {
+      out += angle(top, west(top), end(top, -80), first) +
+        angle(bottom, east(bottom), end(bottom, 80), second);
+    } else if (mode === 'same') {
+      out += angle(top, east(top), end(top, -80), first, 25, 45) +
+        angle(bottom, east(bottom), end(bottom, 80), second, 25, 45);
+    } else {
+      out += angle(top, east(top), end(top, 80), first) +
+        angle(bottom, east(bottom), end(bottom, 80), second);
+    }
+    return out + note(given);
+  }
+  function perpendicularLines(question) {
+    let out = line([70, 65], [365, 65]) + line([70, 175], [365, 175]) +
+      line([160, 25], [160, 210], C.ink);
+    out += right([160, 65], [200, 65], [160, 25]) + right([160, 175], [200, 175], [160, 135]);
+    return out + text(380, 70, 'a') + text(380, 180, 'b') + text(146, 28, 'c') + note(question);
+  }
+  function parallelThree() {
+    return [60, 120, 180].map((y, i) => line([55, y], [365, y]) + text(382, y + 5, ['a', 'c', 'b'][i])).join('') +
+      text(210, 24, 'a ∥ c ; b ∥ c ; a ≠ b') + note('Relation entre a et b : ?'.replace('Relation entre', 'Quan hệ giữa').replace('et', 'và'));
+  }
+  function isosceles(apex, labels, options = {}) {
+    const height = 150, half = height * Math.tan(rad(apex / 2));
+    const p = fit([[0, -height], [-half, 0], [half, 0]], [70, 36, 280, 164]);
+    let out = triangle(p, options.names || 'ABC', labels,
+      [[0, 1, 1], [0, 2, 1]]);
+    if (options.midpoint) {
+      const m = mid(p[1], p[2]);
+      out += line(p[0], m, C.orange) + dot(m) + text(m[0], m[1] + 22, options.midpoint);
+      if (options.baseTicks) out += tick(p[1], m, 2) + tick(m, p[2], 2);
+      if (options.right) out += right(m, p[0], p[2]);
+      if (options.bisect) out += angle(p[0], p[1], m, '', 28) + angle(p[0], m, p[2], '', 28);
+    }
+    return out + (options.note ? note(options.note) : '');
+  }
+  function perpendicularBisector(given, unknown, drawLine = true) {
+    const a = [85, 192], b = [335, 192], m = [210, 192], p = [210, 45];
+    let out = line(a, b) + line(p, a) + line(p, b) + tick(a, m, 1) + tick(m, b, 1);
+    if (drawLine) out += line([210, 23], [210, 216], C.orange) + right(m, p, b);
+    out += dot(p) + dot(m) + text(71, 204, 'A') + text(349, 204, 'B') +
+      text(224, 211, 'M') + text(210, 30, 'P') + text(128, 112, given) + text(303, 112, unknown);
+    return out;
+  }
+  function altitude(givenAH, givenAB, third = '') {
+    const a = [165, 42], h = [165, 198];
+    let b = [325, 198], c = [65, 198];
+    if (givenAH === '6 m' && givenAB === '8 m') b = [165 + 156 * Math.sqrt(28) / 6, 198];
+    if (third) { b = [65, 198]; c = [165 + 156 * Math.sqrt(64) / 6, 198]; }
+    let out = line([35, 198], [390, 198]) + line(a, h, C.orange) + line(a, b) +
+      right(h, a, b) + text(a[0], 26, 'A') + text(165, 220, 'H') + text(b[0], 220, 'B') + text(391, 195, third ? 'BC' : 'd');
+    out += text(147, 124, givenAH, 15, 'end') + text((a[0] + b[0]) / 2 + (b[0] > a[0] ? 20 : -20), 115, givenAB);
+    if (third) out += line(a, c) + text(c[0], 220, 'C') + text(310, 110, third);
+    return out;
+  }
+  function rods(lengths, title = '') {
+    let out = '';
+    lengths.forEach((length, i) => {
+      const y = 55 + i * 57, end = [65 + length * 24, y];
+      out += line([65, y], end, i === 1 ? C.orange : C.green) + dot([65, y]) + dot(end) +
+        text((65 + end[0]) / 2, y - 10, `${length} cm`);
+    });
+    return out + note(title);
+  }
+  function median(given, question) {
+    const p = [[175, 37], [55, 199], [350, 199]], m = mid(p[1], p[2]);
+    const g = mul(p.reduce(add, [0, 0]), 1 / 3);
+    let out = triangle(p) + line(p[0], m, C.orange) + tick(p[1], m, 1) + tick(m, p[2], 1);
+    [1, 2].forEach(i => { out += line(p[i], mid(p[0], p[3 - i]), C.green, '4 4'); });
+    out += dot(g) + text(g[0] + 17, g[1] - 2, 'G') + text(m[0], 222, 'M');
+    return out + text(295, 64, given, 15) + note(question);
+  }
+  const baseTriangle = () => [[78, 201], [350, 201], [160, 37]];
+  function foot(p, a, b) {
+    const d = sub(b, a), k = (sub(p, a)[0] * d[0] + sub(p, a)[1] * d[1]) / (d[0] * d[0] + d[1] * d[1]);
+    return add(a, mul(d, k));
+  }
+  function incenterDiagram(known, box) {
+    const p = box ? fit(baseTriangle(), box) : baseTriangle();
+    const weights = [distance(p[1], p[2]), distance(p[0], p[2]), distance(p[0], p[1])];
+    const total = weights.reduce((a, b) => a + b, 0);
+    const i = mul(p.reduce((a, v, k) => add(a, mul(v, weights[k])), [0, 0]), 1 / total);
+    let out = triangle(p) + dot(i) + text(i[0] + 12, i[1] - 9, 'I', 14);
+    p.forEach(v => { out += line(v, i, C.green, '4 4'); });
+    [0, 1, 2].forEach(k => {
+      const a = p[k], b = p[(k + 1) % 3], h = foot(i, a, b), m = mid(i, h);
+      out += line(i, h, C.orange) + right(h, i, b, box ? 6 : 8) +
+        text(m[0] + (k === 0 ? 17 : k === 1 ? 18 : -16), m[1] + 5, k === 2 ? known : '?', 14);
+    });
+    return out;
+  }
+  function circumcenterDiagram(known = '', box, showBisectors = true) {
+    const p = box ? angles(65, 55, box) : angles(65, 55);
+    const [a, b, c] = p, d = 2 * (a[0] * (b[1] - c[1]) + b[0] * (c[1] - a[1]) + c[0] * (a[1] - b[1]));
+    const sq = v => v[0] * v[0] + v[1] * v[1];
+    const o = [(sq(a) * (b[1] - c[1]) + sq(b) * (c[1] - a[1]) + sq(c) * (a[1] - b[1])) / d,
+      (sq(a) * (c[0] - b[0]) + sq(b) * (a[0] - c[0]) + sq(c) * (b[0] - a[0])) / d];
+    let out = triangle(p) + dot(o) + text(o[0] + 12, o[1] - 9, 'O', 14);
+    p.forEach((v, k) => {
+      out += line(o, v, C.orange);
+      if (known) {
+        const m = mid(o, v);
+        out += text(m[0] + (k === 1 ? 12 : -13), m[1] - 7, k === 0 ? known : '?', 14);
+      }
+      if (showBisectors) {
+        const next = p[(k + 1) % 3], m = mid(v, next), direction = mul(unit(sub(o, m)), box ? 14 : 27);
+        out += line(sub(m, direction), add(o, direction), C.green, '4 4') +
+          right(m, o, next, box ? 6 : 8) + tick(v, m, 1) + tick(m, next, 1);
+      }
+    });
+    return out;
+  }
+  function rightTriangleQuestion(rightName = 'A', labels = []) {
+    const p = angles(90, 34, [65, 40, 270, 156]);
+    const names = rightName === 'B' ? 'BAC' : 'ABC';
+    return triangle(p, names, labels, [], 0);
+  }
+  function prism(base, heightLabel, baseLabels = [], notes = [], box = [95, 45, 205, 145]) {
+    // Oblique projection of a right prism; translated bases preserve incidence.
+    const lower = fit(base, box), shift = [40, -30], upper = lower.map(p => add(p, shift));
+    let out = polygon(lower);
+    for (let i = 0; i < lower.length; i++) {
+      const j = (i + 1) % lower.length;
+      out += polygon([lower[i], lower[j], upper[j], upper[i]], i % 2 ? C.pale : '#ffffff');
+    }
+    out += polygon(upper) + lower.map((p, i) => line(p, upper[i])).join('');
+    const center = mul(lower.reduce(add, [0, 0]), 1 / lower.length);
+    baseLabels.forEach((value, i) => {
+      if (value) out += sideLabel(lower[i], lower[(i + 1) % lower.length], value, center, 18);
+    });
+    out += text(upper[lower.length - 1][0] + 35, upper[lower.length - 1][1] + 20, heightLabel, 14);
+    notes.forEach((value, i) => { out += text(210, 216 + i * 22, value, 14); });
+    return out;
+  }
+  function boxDiagram(a, b, h, question, cube = false) {
+    const p = [[90, 100], [278, 100], [333, 58], [145, 58]];
+    const q = p.map(v => add(v, [0, 100]));
+    let out = polygon([p[0], p[1], q[1], q[0]]) + polygon([p[1], p[2], q[2], q[1]], '#ffffff') + polygon(p);
+    out += line(q[0], q[3], C.green, '4 4') + line(q[3], q[2], C.green, '4 4') + line(q[3], p[3], C.green, '4 4');
+    out += text(184, 222, a, 15) + text(326, 152, b, 15) + text(67, 155, h, 15);
+    if (cube) out += text(210, 28, 'Hình lập phương', 16);
+    return out + note(question);
+  }
+  function sector(fraction, title, labels = '', unknown = '') {
+    const o = [155, 125], r = 83, a = -Math.PI / 2, b = a + fraction * 2 * Math.PI;
+    const p = t => [o[0] + r * Math.cos(t), o[1] + r * Math.sin(t)];
+    const start = p(a), end = p(b);
+    let out = `<circle cx="${o[0]}" cy="${o[1]}" r="${r}" fill="${C.pale}" stroke="${C.green}" stroke-width="2"/>`;
+    out += `<path d="M${o} L${start} A${r},${r} 0 ${fraction > 0.5 ? 1 : 0} 1 ${end} Z" fill="${C.orange}" stroke="${C.green}" stroke-width="2"/>`;
+    out += dot(o) + text(142, 144, 'O') + text(291, 75, title, 15);
+    if (unknown) out += text(291, 105, unknown, 15);
+    if (labels) out += text(291, 139, labels, 15);
+    return out;
+  }
+  function spinner(yellow, question) {
+    const o = [155, 124], r = 85;
+    let out = '';
+    for (let i = 0; i < 8; i++) {
+      const a = rad(i * 45 - 90), b = a + Math.PI / 4;
+      const p = t => [o[0] + r * Math.cos(t), o[1] + r * Math.sin(t)];
+      out += `<path d="M${o} L${p(a)} A${r},${r} 0 0 1 ${p(b)} Z" fill="${yellow === null ? '#ffffff' : i < yellow ? C.orange : C.pale}" stroke="${C.green}" stroke-width="2"/>`;
+    }
+    out += dot(o) + text(304, 92, '8 phần bằng nhau', 14);
+    if (yellow !== null) out += text(304, 124, `${yellow} vàng`, 15) + text(304, 152, `${8 - yellow} xanh`, 15);
+    return out + note(question);
+  }
+
+  put('g7-v1-b6:example:0', rect(130, 40, 160, 160) + text(210, 125, 'S = 81 cm²', 18) +
+    text(310, 128, '? cm') + note('Hình vuông'), 'Hình vuông có diện tích 81 cm², cạnh chưa biết.');
+
+  put('g7-v1-b8:example:0', intersect(68, '68°'), 'Hai đường thẳng cắt nhau, một góc bằng 68°.');
+  put('g7-v1-b8:example:1', bisector(74, '∠xOy = 74°'), 'Ot là tia phân giác của góc xOy bằng 74°.');
+  put('g7-v1-b8:quiz', adjacent(125, '125°', '?'), 'Hai góc kề bù, một góc bằng 125°.');
+  put('g7-v1-b9:example:0', transversal(57, 'alternate', '57°', '57°', 'Quan hệ giữa a và b: ?'),
+    'Cát tuyến c tạo với a, b hai góc so le trong đều bằng 57°.');
+  put('g7-v1-b9:example:1', perpendicularLines('a ≠ b; quan hệ giữa a và b: ?').replace('>c<', '>d<'),
+    'Hai đường thẳng a, b phân biệt cùng vuông góc với d.');
+  put('g7-v1-b9:quiz', transversal(62, 'corresponding', 'α', 'α', 'Quan hệ giữa a và b: ?'),
+    'Hai góc đồng vị được đánh dấu cùng số đo α.');
+  put('g7-v1-b10:example:0', transversal(64, 'alternate', '', '', 'a ∥ b') +
+    angle([240, 75], [340, 75], [240 - 60 * Math.cos(rad(64)), 75 + 60 * Math.sin(rad(64))], '116°', 28, 48) +
+    angle([240 - 100 / Math.tan(rad(64)), 175], [40, 175],
+      [240 - 100 / Math.tan(rad(64)) + 60 * Math.cos(rad(64)), 175 - 60 * Math.sin(rad(64))], '?', 28, 48),
+  'a song song b; góc trong tại a bằng 116°, cần tìm góc so le trong tại b.');
+  put('g7-v1-b10:example:1', transversal(72, 'same', '3x°', '2x°', 'a ∥ b; x = ?'),
+    'Hai góc trong cùng phía của a song song b có số đo 3x° và 2x°.');
+  put('g7-v1-b10:quiz', line([45, 183], [380, 183]) + text(384, 177, 'a') +
+    dot([180, 77]) + text(180, 61, 'M') + note('Số đường qua M song song với a: ?'),
+  'Điểm M nằm ngoài đường thẳng a.');
+  put('g7-v1-b11:example:0', parallelThree(), 'a, b phân biệt và cùng song song với c.');
+  {
+    const o = [210, 195], ray = d => [210 + 163 * Math.cos(rad(d)), 195 - 163 * Math.sin(rad(d))];
+    put('g7-v1-b11:example:1', line(ray(0), ray(180)) + line(o, ray(70)) +
+      line(o, ray(35), C.orange) + line(o, ray(125), C.orange) +
+      angle(o, ray(0), ray(35), '', 32) + angle(o, ray(35), ray(70), '', 32) +
+      angle(o, ray(70), ray(125), '', 44) + angle(o, ray(125), ray(180), '', 44) +
+      text(210, 218, 'O') + text(...add(ray(35), [13, 0]), 'u') + text(...add(ray(125), [-12, 0]), 'v') +
+      text(210, 27, 'Ou, Ov là hai phân giác') + note('Quan hệ giữa Ou và Ov: ?'),
+    'Hai tia Ou, Ov phân giác hai góc kề bù; chưa đánh dấu kết luận vuông góc.');
+  }
+  put('g7-v1-b11:quiz', perpendicularLines('Giả thiết đã vẽ; kết luận: ?'),
+    'a và b phân biệt, cùng vuông góc với c; cần xác định kết luận.');
+
+  put('g7-v1-c3-review-50:example:0', transversal(63, 'corresponding', '', '?', 'Hai góc đồng vị đánh dấu bằng nhau') +
+    angle([240, 75], [140, 75], [210, 75 + 30 * Math.tan(rad(63))], '63°', 24, 43) +
+    angle([240, 75], [340, 75], [270, 75 - 30 * Math.tan(rad(63))], '?', 24, 43),
+  'Góc tại a bằng 63°; góc đối đỉnh với nó bằng góc đồng vị tại b.');
+  put('g7-v1-c3-review-50:example:1', adjacent(120, 'α', 'β', 'α = 2β; α = ?; β = ?'),
+    'Hai góc α và β kề bù, α bằng hai lần β.');
+  put('g7-v1-c3-review-50:quiz', intersect(109, '109°', true), 'Hai góc đối đỉnh, một góc bằng 109°.');
+  put('g7-v1-c3-review-58:example:0', transversal(56, 'same', '124°', '?', 'a ∥ b'),
+    'a song song b; một góc trong cùng phía bằng 124°.');
+  put('g7-v1-c3-review-58:example:1', parallelThree(), 'a và b phân biệt, a song song c và b song song c.');
+  put('g7-v1-c3-review-58:quiz', intersect(56, 'α', true) + note('Đo một hình → khẳng định mọi hình?'),
+    'Một hình cắt nhau dùng để phân biệt kiểm tra bằng đo với chứng minh tổng quát.');
+  put('g7-v1-c3-review-59:example:0', transversal(72, 'corresponding', '72°', '72°', 'Góc kề bù tại b: ?') +
+    angle([240 - 100 / Math.tan(rad(72)), 175], [45, 175],
+      [240 - 100 / Math.tan(rad(72)) + 30 * Math.cos(rad(72)), 175 - 30 * Math.sin(rad(72))], '?', 29, 47),
+  'Hai góc đồng vị bằng 72°; cần tìm góc kề bù với góc tại b.');
+  {
+    const theta = 82, p = [240, 75], end = [p[0] + 90 * Math.cos(rad(131)), p[1] - 90 * Math.sin(rad(131))];
+    put('g7-v1-c3-review-59:example:1', transversal(theta, 'corresponding', '', '', 'a ∥ b') +
+      angle(p, [140, 75], [240 + 60 * Math.cos(rad(theta)), 75 - 60 * Math.sin(rad(theta))], '98°', 56, 76) +
+      line(p, end, C.orange) + angle(p, [140, 75], end, '?', 27, 40) +
+      angle([240 - 100 / Math.tan(rad(theta)), 175], [40, 175],
+        [240 - 100 / Math.tan(rad(theta)) + 60 * Math.cos(rad(theta)), 175 - 60 * Math.sin(rad(theta))], '?', 28, 45),
+    'a song song b; góc 98° tại a được chia đôi, góc đồng vị tại b chưa biết.');
+  }
+  put('g7-v1-c3-review-59:quiz', transversal(66, 'same', 'α', 'β', 'a ∥ b; α + β = ?'),
+    'α và β là hai góc trong cùng phía của cát tuyến với a song song b.');
+
+  put('g7-v1-b12:example:0', triangle(angles(48, 67), 'ABC', ['48°', '67°', '?']),
+    'Tam giác ABC có góc A bằng 48°, góc B bằng 67°.');
+  {
+    const p = angles(90, 32, [85, 82, 235, 115]), extension = add(p[2], mul(unit(sub(p[2], p[0])), 48));
+    put('g7-v1-b12:example:1', triangle(p, 'ABC', ['', '32°', '?'], [], 0) +
+      line(p[2], extension) + text(extension[0] - 12, extension[1] + 4, 'D') +
+      angle(p[2], p[1], extension, '?', 31, 48),
+    'Tam giác ABC vuông tại A, góc B bằng 32°; CA kéo dài qua C đến D tạo góc ngoài BCD.');
+  }
+  put('g7-v1-b12:quiz', triangle(angles(35, 45), 'ABC', ['35°', '45°', '?']) + note('Loại tam giác: ?'),
+    'Một tam giác có hai góc bằng 35° và 45°.');
+  put('g7-v1-b13:example:0', twoTriangles({ angles: [54, 72], ticks: [[0, 1, 1], [1, 2, 2], [2, 0, 3]],
+    labels: [['', '72°', ''], ['', '?', '']] }), 'AB = DE, BC = EF, CA = FD; góc B bằng 72°.');
+  {
+    const a = [210, 35], b = [90, 140], c = [330, 140], d = [210, 203];
+    put('g7-v1-b13:example:1', polygon([a, b, d, c]) + line(b, c) + line(a, d, C.orange) +
+      tick(a, b, 1) + tick(a, c, 1) + tick(b, d, 2) + tick(c, d, 2) +
+      text(210, 22, 'A') + text(72, 145, 'B') + text(348, 145, 'C') + text(210, 224, 'D') +
+      angle(a, b, d, '?', 28, 45) + angle(a, d, c, '?', 28, 45),
+    'AB = AC, DB = DC; A và D ở hai phía của BC; AD là đoạn chung.');
+  }
+  put('g7-v1-b13:quiz', twoTriangles({ sides: [6, 5, 4], names: ['ABC', 'MNP'],
+    note: 'ΔABC = ΔMNP; cạnh tương ứng với AC: ?' }), 'Hai tam giác bằng nhau theo thứ tự ABC và MNP.');
+  put('g7-v1-b14:example:0', twoTriangles({ angles: [40, 180 - Math.atan2(7 * Math.sin(rad(40)), 7 * Math.cos(rad(40)) - 5) * 180 / Math.PI],
+    labels: [['40°', '', ''], ['40°', '', '']], sideLabels: [['5', '?', '7'], ['5', '?', '7']],
+    note: 'So sánh BC và EF: ?' }), 'AB = DE = 5, AC = DF = 7; góc xen giữa A và D đều bằng 40°.');
+  put('g7-v1-b14:example:1', twoTriangles({ angles: [50, 60], names: ['ABC', 'MNP'],
+    ticks: [[0, 1, 1]], labels: [['50°', '60°', ''], ['50°', '60°', '']], note: 'So sánh AC và MP: ?' }),
+  'AB = MN, góc A và M bằng 50°, góc B và N bằng 60°.');
+  put('g7-v1-b14:quiz', twoTriangles({ sides: [5, 6, 7], ticks: [[0, 1, 1], [0, 2, 2]],
+    note: 'C.g.c: cần góc nào trong hai tam giác?' }), 'Hai cặp cạnh tương ứng được đánh dấu; chưa đánh dấu cặp góc cần chọn.');
+  put('g7-v1-b15:example:0', twoTriangles({ angles: [90, 36], right: 0,
+    ticks: [[1, 2, 1], [0, 1, 2]], note: 'So sánh AC và DF: ?' }),
+  'Hai tam giác vuông tại A, D, có BC = EF và AB = DE.');
+  put('g7-v1-b15:example:1', twoTriangles({ angles: [90, 35], names: ['MNP', 'XYZ'], right: 0,
+    ticks: [[0, 1, 1]], labels: [['', '35°', '?'], ['', '35°', '']], note: 'Quan hệ giữa hai tam giác: ?' }),
+  'Tam giác MNP và XYZ vuông tại M, X; MN = XY; góc N và Y bằng 35°.');
+  put('g7-v1-b15:quiz', rightTriangleQuestion('B') + note('Cạnh huyền: ?'),
+    'Tam giác ABC vuông tại B, các cạnh chưa được phân loại.');
+  put('g7-v1-b16:example:0', isosceles(44, ['44°', '?', '?']), 'Tam giác ABC cân tại A, góc A bằng 44°.');
+  put('g7-v1-b16:example:1', perpendicularBisector('6 cm', '? cm'), 'M là trung điểm AB, PM vuông góc AB, PA = 6 cm.');
+  put('g7-v1-b16:quiz', isosceles(80, ['80°', '?', '?']), 'Tam giác cân có góc đỉnh bằng 80°.');
+
+  put('g7-v1-c4-review-68:example:0', twoTriangles({ angles: [52, 61],
+    ticks: [[0, 1, 1], [1, 2, 2], [2, 0, 3]], labels: [['52°', '61°', ''], ['', '', '?']] }),
+  'Hai tam giác ABC, DEF bằng nhau theo c.c.c; góc A = 52°, góc B = 61°.');
+  {
+    const a = [210, 34], b = [75, 196], c = [345, 196], m = [210, 136];
+    put('g7-v1-c4-review-68:example:1', triangle([a, b, c], 'ABC', [], [[0, 1, 1], [0, 2, 1]]) +
+      line([210, 25], [210, 215], C.orange, '4 4') + line(b, m) + line(c, m) +
+      tick(b, m, 2) + tick(c, m, 2) + dot(m) + text(227, 137, 'M') +
+      angle(b, a, m, '?', 38, 65) + angle(c, m, a, '?', 38, 65) + note('M thuộc trung trực BC; M ≠ A'),
+    'ABC cân tại A; M khác A nằm trên trung trực BC.');
+  }
+  put('g7-v1-c4-review-68:quiz', twoTriangles({ sides: [5, 6, 7], note: 'C₁ = C₂; hai tam giác có bằng nhau?' }),
+    'Chỉ cho hai tam giác có cùng chu vi; các cạnh riêng lẻ chưa biết.');
+  put('g7-v1-c4-review-74:example:0', isosceles(56, [], { midpoint: 'D', bisect: true, note: 'So sánh BD và CD: ?' }),
+    'ABC cân tại A, D nằm trong BC và AD là phân giác góc A.');
+  put('g7-v1-c4-review-74:example:1', twoTriangles({ angles: [45, 75], ticks: [[0, 1, 1]],
+    labels: [['45°', '75°', ''], ['45°', '75°', '?']], note: 'So sánh BC và EF: ?' }),
+  'Góc A và D bằng 45°, góc B và E bằng 75°, AB = DE.');
+  put('g7-v1-c4-review-74:quiz', twoTriangles({ sides: [6, 5, 7], ticks: [[0, 1, 1], [0, 2, 2]],
+    note: 'Cần thêm cặp góc nào để dùng c.g.c?' }), 'AB = DE, AC = DF; chưa cho cặp góc bổ sung.');
+  put('g7-v1-c4-review-85:example:0', isosceles(66, ['?', '57°', '']), 'ABC cân tại A, góc B bằng 57°.');
+  put('g7-v1-c4-review-85:example:1', isosceles(66, [], { midpoint: 'M', baseTicks: true, right: true, note: 'So sánh AB và AC: ?' }),
+    'M là trung điểm BC và AM vuông góc BC.');
+  {
+    const p = [210, 48], b = [75, 196], c = [345, 196];
+    put('g7-v1-c4-review-85:quiz', line(b, c) + line(p, b) + line(p, c) + tick(p, b) + tick(p, c) +
+      dot(p) + text(210, 31, 'P') + text(61, 214, 'B') + text(359, 214, 'C') + note('PB = PC; P thuộc đường nào?'),
+    'Điểm P cách đều hai điểm B và C; đường cần tìm chưa được vẽ.');
+  }
+  put('g7-v1-c4-review-87:example:0', isosceles(62, [], { midpoint: 'M', baseTicks: true, note: 'Quan hệ giữa AM và BC: ?' }),
+    'AB = AC, M là trung điểm BC; chưa đánh dấu kết luận vuông góc.');
+  put('g7-v1-c4-review-87:example:1', twoTriangles({ angles: [90, 38], right: 0, ticks: [[1, 2, 1]],
+    labels: [['', '38°', ''], ['', '38°', '?']], note: 'So sánh AC và DF: ?' }),
+  'ABC vuông tại A, DEF vuông tại D, BC = EF và góc B = góc E = 38°.');
+  put('g7-v1-c4-review-87:quiz', triangle(sides(6, 6, 6), 'ABC', ['?', '?', '?'],
+    [[0, 1, 1], [1, 2, 1], [2, 0, 1]]), 'Tam giác đều có ba cạnh bằng nhau; các số đo góc chưa biết.');
+
+  put('g7-v1-b18:example:0', sector(0.3, '40 bạn', 'Bơi: 30%', 'Số bạn bơi: ?'),
+    'Phần quạt màu cam biểu diễn 30% trong nhóm 40 bạn chọn bơi.');
+  put('g7-v1-b18:example:1', sector(0.25, '48 cây', 'Cam: 12 cây', 'Tỉ lệ, góc quạt: ?'),
+    'Nhóm cây cam có 12 cây trong tổng số 48 cây; chưa ghi tỉ lệ hay số đo góc.');
+  put('g7-v1-b18:quiz', sector(0.5, 'Phần quạt: 50%', '', 'Góc ở tâm: ?'),
+    'Phần quạt chiếm 50% hình tròn; chưa ghi số đo góc ở tâm.');
+  put('g7-v1-c5-review-106:example:0', sector(0.4, '50 bạn', 'Bóng đá: 20 bạn', 'Tỉ lệ, góc quạt: ?'),
+    'Phần quạt màu cam biểu diễn 20 bạn thích bóng đá trong nhóm 50 bạn.');
+  put('g7-v1-activities-activity-110:example:0', perpendicularBisector('PA', 'PB') + note('AB = 6 cm; P ≠ M'),
+    'AB = 6 cm, M là trung điểm AB, P khác M được chọn trên trung trực AB.');
+  put('g7-v1-activities-activity-110:example:1', bisector(80, '∠xOy = 80°'),
+    'Góc xOy bằng 80°, Ot là tia phân giác được dựng bên trong góc.');
+  put('g7-v1-activities-activity-110:quiz', line([70, 164], [350, 164]) +
+    dot([70, 164]) + dot([350, 164]) + text(60, 187, 'A') + text(361, 187, 'B') +
+    note('Điều kiện của đường trung trực AB: ?'), 'Cho đoạn AB; đường trung trực cần dựng chưa được vẽ.');
+  put('g7-v2-b24:example:0', rect(115, 53, 225, 133) + text(88, 125, 'x cm') +
+    text(228, 213, '(x + 3) cm') + text(227, 127, 'S = ?') + note('Tính diện tích khi x = 4'),
+  'Hình chữ nhật rộng x cm, dài hơn rộng 3 cm; cần tính diện tích khi x = 4.');
+  put('g7-v2-c8-review-58:example:0', spinner(3, 'Xác suất vàng, xanh: ?'),
+    'Vòng quay có 8 phần bằng nhau, 3 vàng và 5 xanh.');
+
+  put('g7-v2-b31:example:0', triangle(angles(40, 65), 'ABC', ['40°', '65°', '']) +
+    note('Thứ tự các cạnh: ?'), 'ABC có góc A bằng 40°, góc B bằng 65°.');
+  {
+    const p = sides(5, 7, 6);
+    put('g7-v2-b31:example:1', triangle(p, 'MNP', ['?', '?', '?']) + sideLabels(p, ['5', '7', '6']),
+      'Tam giác MNP có MN = 5, NP = 7 và PM = 6.');
+  }
+  put('g7-v2-b31:quiz', triangle(sides(9, 6, 7), 'ABC') + note('AB lớn nhất; góc lớn nhất: ?'),
+    'Trong tam giác ABC, chỉ cho biết AB là cạnh lớn nhất.');
+  put('g7-v2-b32:example:0', altitude('?', '10 cm') + note('AH có thể bằng 10 cm không?'),
+    'AH vuông góc d tại H, B khác H nằm trên d, AB = 10 cm.');
+  put('g7-v2-b32:example:1', altitude('6 m', '8 m') + note('Lối đi ngắn nhất từ A đến d: ?'),
+    'Từ nhà A, đoạn AH vuông góc d dài 6 m, đoạn xiên AB dài 8 m.');
+  put('g7-v2-b32:quiz', altitude('AH', 'AB') + note('So sánh AH và AB: ?'),
+    'AH vuông góc d, H và B thuộc d, B khác H.');
+  put('g7-v2-b33:example:0', rods([4, 6, 11], 'Có thể ghép ba đoạn thành tam giác?'),
+    'Ba đoạn rời có độ dài 4 cm, 6 cm và 11 cm, chưa ghép thành tam giác.');
+  {
+    const p = sides(5, 7, 8);
+    put('g7-v2-b33:example:1', triangle(p) + sideLabels(p, ['5 cm', 'x cm', '8 cm']) +
+      note('x là số nguyên; các giá trị x: ?'), 'Một tam giác có hai cạnh 5 cm, 8 cm và cạnh thứ ba x cm nguyên.');
+  }
+  {
+    let out = '';
+    [[2, 3, 5], [1, 2, 4], [3, 4, 6], [2, 2, 5]].forEach((values, i) => {
+      const x = 30 + (i % 2) * 205, y = 30 + Math.floor(i / 2) * 110;
+      out += text(x + 75, y, values.join(', '), 15);
+      values.forEach((v, k) => { out += line([x, y + 19 + k * 23], [x + v * 23, y + 19 + k * 23]); });
+    });
+    put('g7-v2-b33:quiz', out + note('Bộ nào ghép được thành tam giác?'),
+      'Bốn bộ đoạn rời theo đúng các phương án, cùng thang độ dài; chưa ghép hay đánh dấu đáp án.');
+  }
+  {
+    const p = sides(5, 7, 9);
+    put('g7-v2-c9-review-70:example:0', triangle(p) + sideLabels(p, ['5', '7', '9']) +
+      note('Kiểm tra tồn tại; góc lớn nhất: ?'), 'Ba cạnh được cho có độ dài 5, 7 và 9.');
+  }
+  put('g7-v2-c9-review-70:example:1', altitude('?', '7', '10') + note('Các cận trên của AH: ?'),
+    'AH vuông góc BC, H thuộc BC, B khác H; AB = 7 và AC = 10.');
+  {
+    const p = sides(6, 8, 9);
+    put('g7-v2-c9-review-70:quiz', triangle(p) + sideLabels(p, ['6', 'x', '9']) +
+      note('Khoảng giá trị của x: ?'), 'Một tam giác có hai cạnh 6 và 9, cạnh còn lại là x.');
+  }
+  put('g7-v2-b34:example:0', median('AM = 12 cm', 'AG = ?; GM = ?'), 'AM là trung tuyến dài 12 cm, G là trọng tâm.');
+  put('g7-v2-b34:example:1', incenterDiagram('3 cm'), 'I là giao các phân giác; đoạn vuông góc từ I đến AB dài 3 cm.');
+  put('g7-v2-b34:quiz', median('G là trọng tâm', 'AG : GM = ?'), 'G là trọng tâm nằm trên trung tuyến AM.');
+  put('g7-v2-b35:example:0', circumcenterDiagram('5 cm') + note('OB = ?; OC = ?'),
+    'O thuộc các trung trực AB, AC; OA = 5 cm, OB và OC chưa biết.');
+  put('g7-v2-b35:example:1', rightTriangleQuestion() + note('Trực tâm: ?'),
+    'Tam giác ABC vuông tại A; chưa đánh dấu trực tâm.');
+  put('g7-v2-b35:quiz', circumcenterDiagram('', undefined, true) + note('O cách đều những đối tượng nào?'),
+    'O là giao ba đường trung trực; chưa đánh dấu bằng nhau cho các khoảng cách.');
+  put('g7-v2-c9-review-82:example:0', median('AG = 10 cm', 'GM = ?; AM = ?'),
+    'G là trọng tâm trên trung tuyến AM, AG = 10 cm.');
+  put('g7-v2-c9-review-82:example:1', circumcenterDiagram('7 cm', [30, 53, 148, 127]) +
+    incenterDiagram('2 cm', [241, 53, 148, 127]) + text(110, 25, 'Giao trung trực', 14) +
+    text(315, 25, 'Giao phân giác', 14) + note('OB, OC và khoảng cách còn lại: ?'),
+    'O là giao trung trực, OA = 7 cm; I là giao phân giác, cách AB một đoạn vuông góc dài 2 cm.');
+  put('g7-v2-c9-review-82:quiz', rightTriangleQuestion() + note('Vị trí trực tâm: ?'),
+    'Tam giác vuông được vẽ với góc vuông tại A, chưa đánh dấu điểm trực tâm.');
+  {
+    const p = sides(6, 10, 8), o = mid(p[1], p[2]);
+    let out = triangle(p) + sideLabels(p, ['6', '10', '8']) + dot(o) + text(o[0] + 18, o[1], 'O');
+    p.forEach(v => { out += line(o, v, C.orange, '4 4'); });
+    put('g7-v2-c9-review-84:example:0', out + text(305, 30, 'OA = 5; OB = ?') + note('O là giao trung trực; thứ tự góc: ?'),
+      'ABC có AB = 6, AC = 8, BC = 10; O là giao trung trực và OA = 5.');
+  }
+  put('g7-v2-c9-review-84:example:1',
+    `<g transform="translate(0 20) scale(0.52 0.78)">${median('GM = 3', 'AG = ?')}</g>` +
+    incenterDiagram('1', [248, 53, 140, 133]) + text(318, 223, 'd(I, BC) = ?', 14),
+  'AM là trung tuyến, G là trọng tâm, GM = 3; I là giao phân giác và cách AB một đoạn vuông góc dài 1.');
+  {
+    const p = [[160, 40], [65, 198], [350, 198]], h = [160, 198];
+    put('g7-v2-c9-review-84:quiz', triangle(p) + line(p[0], h, C.orange) + dot(h) +
+      text(160, 220, 'H') + text(265, 85, 'AH: đường cao') + note('Đường vuông góc với AH: ?'),
+    'AH là đường cao kẻ từ đỉnh A; đường cần nêu chưa được ghi quan hệ bằng kí hiệu.');
+  }
+
+  put('g7-v2-b36:example:0', boxDiagram('6 cm', '4 cm', '3 cm', 'Sxq = ?; V = ?'),
+    'Hộp chữ nhật dài 6 cm, rộng 4 cm, cao 3 cm.');
+  put('g7-v2-b36:example:1', boxDiagram('5 cm', '5 cm', '5 cm', 'Stp = ?; V = ?', true),
+    'Hình lập phương có cạnh 5 cm.');
+  put('g7-v2-b36:quiz', boxDiagram('2 cm', '2 cm', '2 cm', 'V = ?', true),
+    'Hình lập phương có cạnh 2 cm; chưa ghi thể tích.');
+  put('g7-v2-c10-review-92:example:0', boxDiagram('8 cm', '5 cm', '4 cm', 'Stp = ?'),
+    'Hộp chữ nhật có đáy 8 cm × 5 cm và chiều cao 4 cm.');
+  put('g7-v2-c10-review-92:example:1', boxDiagram('a = ?', '', '', 'V = 64 cm³; Sxq = ?', true),
+    'Hình lập phương có thể tích 64 cm³, cạnh chưa biết.');
+  put('g7-v2-c10-review-92:quiz', boxDiagram('1 m', '1 m', '1 m', '1 m³ = ? cm³', true),
+    'Khối lập phương cạnh 1 m biểu diễn thể tích 1 m³ cần đổi sang cm³.');
+  put('g7-v2-b37:example:0', prism([[0, 0], [4, 0], [0, -3]], '8 cm',
+    ['4 cm', '5 cm', '3 cm'], ['Lăng trụ đứng; Sxq = ?; V = ?']),
+  'Lăng trụ đứng cao 8 cm, đáy tam giác vuông có hai cạnh góc vuông 3 cm, 4 cm và cạnh huyền 5 cm.');
+  put('g7-v2-b37:example:1', prism([[0, 0], [8, 0], [4, -3], [0, -3]], '10 cm',
+    ['8 cm', '5 cm', '4 cm', '3 cm'], ['Chiều cao hình thang: 3 cm; V = ?']),
+  'Đáy là hình thang có hai đáy 4 cm, 8 cm, hai cạnh bên 3 cm, 5 cm và chiều cao 3 cm; lăng trụ đứng cao 10 cm.');
+  put('g7-v2-b37:quiz', prism([[0, 0], [6, 0], [2, -4]], '7 cm', [], ['Sđáy = 12 cm²; V = ?']),
+    'Lăng trụ đứng có diện tích đáy 12 cm² và chiều cao 7 cm.');
+  put('g7-v2-c10-review-100:example:0', prism([[0, 0], [8, 0], [4, -3]], '5 cm',
+    [], ['Cđáy = 18 cm; Sđáy = 12 cm²', 'Sxq = ?; V = ?']),
+  'Lăng trụ đứng đáy tam giác có chu vi 18 cm, diện tích 12 cm², chiều cao 5 cm.');
+  put('g7-v2-c10-review-100:example:1', prism([[0, 0], [6, 0], [5, -4], [1, -4]], 'h = ?',
+    [], ['Sđáy = 20 cm²; V = 140 cm³']),
+  'Lăng trụ đứng đáy tứ giác có diện tích đáy 20 cm², thể tích 140 cm³; chiều cao chưa biết.');
+  put('g7-v2-c10-review-100:quiz', prism([[0, 0], [6, 0], [2, -4]], 'h', [], ['Số mặt của lăng trụ đứng tam giác: ?']),
+    'Lăng trụ đứng có hai đáy tam giác; chưa ghi số mặt.');
+  put('g7-v2-c10-review-102:example:0',
+    `<g transform="translate(-10 16) scale(0.51 0.78)">${boxDiagram('7 cm', '3 cm', '4 cm', 'V₁ = ?')}</g>` +
+    prism([[0, 0], [7, 0], [2, -6]], '4 cm', [], [], [246, 75, 116, 105]) +
+    text(312, 218, 'Sđáy = 21 cm²', 14) + note('So sánh V₁ và V₂: ?'),
+  'Hộp đáy 7 cm × 3 cm cao 4 cm; lăng trụ đứng đáy tam giác diện tích 21 cm² cao 4 cm.');
+  put('g7-v2-c10-review-102:example:1', prism([[0, 0], [6, 0], [6, -6], [0, -6]], '6 cm', [],
+    ['Cđáy = 24 cm; Sđáy = 30 cm²', 'Stp = ?']),
+  'Lăng trụ đứng có chu vi đáy 24 cm, diện tích đáy 30 cm², chiều cao 6 cm.');
+  put('g7-v2-c10-review-102:quiz', prism([[0, 0], [6, 0], [2, -4]], 'h', [], ['Cần những đại lượng nào để tính V?']),
+    'Mô hình lăng trụ đứng với chiều cao h, chưa cho số đo đáy.');
+  put('g7-v2-activities-activity-106:example:0', spinner(2, 'Xác suất vàng: ?'),
+    'Vòng quay chia 8 phần bằng nhau, 2 phần vàng và 6 phần xanh.');
+  put('g7-v2-activities-activity-106:quiz', spinner(null, 'Xác suất vàng cần có: 3/8; số phần tô: ?'),
+    'Vòng quay gồm 8 phần bằng nhau chưa tô màu; cần chọn số phần vàng cho xác suất 3/8.');
+  {
+    let out = '';
+    [[1, 0], [0, 1], [1, 1], [2, 1], [3, 1], [1, 2]].forEach(([x, y]) => {
+      out += rect(80 + x * 53, 30 + y * 53, 53, 53);
+    });
+    put('g7-v2-activities-activity-108:example:0', out + text(160, 212, '4 cm') + note('Bìa sáu mặt: ?; V = ?'),
+      'Một hình khai triển hợp lệ của hộp lập phương cạnh 4 cm, chưa có mép dán.');
+  }
+  {
+    let out = '';
+    [75, 145, 215].forEach((x, i) => { out += rect(x, 58, i === 2 ? 84 : 70, 130) +
+      text(x + (i === 2 ? 42 : 35), 43, i === 2 ? '6 cm' : '5 cm'); });
+    out += text(325, 131, '12 cm') + text(210, 216, 'Dải bìa ba mặt bên; không tính hai đầu', 14);
+    put('g7-v2-activities-activity-108:example:1', out + note('Diện tích bìa: ?'),
+      'Dải mặt bên của chân đế lịch dài 12 cm, tiết diện tam giác có ba cạnh 5 cm, 5 cm, 6 cm.');
+  }
+  put('g7-v2-activities-activity-108:quiz', prism([[0, 0], [6, 0], [3, -4]], 'h', [],
+    ['Dải mặt bên gồm bao nhiêu hình chữ nhật?']),
+  'Chân đế dạng lăng trụ đứng tam giác; chưa khai triển hoặc ghi số mặt bên.');
+  put('g7-v2-year-review-review-110:example:1', boxDiagram('a', 'b', '4 cm', 'a : b = 2 : 3; a + b = 25 cm; V = ?'),
+    'Hộp đáy chữ nhật có hai cạnh a, b tỉ lệ 2 : 3, tổng 25 cm, cao 4 cm.');
+  put('g7-v2-year-review-review-110:quiz', isosceles(36, ['36°', '?', '']),
+    'Tam giác ABC cân tại A, góc A bằng 36°; góc B chưa biết.');
+
+  window.GeometryExercises.register(7, registry);
+})();
+
+</script>
+<script>
+(function () {
+  'use strict';
+  const green = '#16766a', pale = '#dceee3', orange = '#e4ac62', ink = '#213c44';
+  const registry = {};
+  const text = (x, y, value, size = 15) => window.MathFormat.svgText(x, y, value, size, ink, 'middle');
+  const line = (a, b, dashed = false, color = green) => `<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="${color}" stroke-width="2"${dashed ? ' stroke-dasharray="5 4"' : ''}/>`;
+  const polygon = points => `<polygon points="${points.map(p => p.join(',')).join(' ')}" fill="${pale}" stroke="${green}" stroke-width="2"/>`;
+  const mix = (a, b, t = 0.5) => a.map((v, i) => v + (b[i] - v) * t);
+  const center = points => points.reduce((a, p) => a.map((v, i) => v + p[i] / points.length), [0, 0]);
+  function label(p, c, value, distance = 20) {
+    const dx = p[0] - c[0], dy = p[1] - c[1], length = Math.hypot(dx, dy) || 1;
+    return text(p[0] + distance * dx / length, p[1] + distance * dy / length + 5, value);
+  }
+  const side = (a, b, c, value, distance = 20) => label(mix(a, b), c, value, distance);
+  function named(points, names) {
+    const c = center(points);
+    return polygon(points) + points.map((p, i) => label(p, c, names[i], 17)).join('');
+  }
+  function fit(points, box = [75, 50, 270, 150]) {
+    const xs = points.map(p => p[0]), ys = points.map(p => p[1]);
+    const minX = Math.min(...xs), minY = Math.min(...ys);
+    const w = Math.max(...xs) - minX, h = Math.max(...ys) - minY;
+    const s = Math.min(box[2] / (w || 1), box[3] / (h || 1));
+    return points.map(p => [box[0] + (box[2] - w * s) / 2 + (p[0] - minX) * s,
+      box[1] + (box[3] - h * s) / 2 + (p[1] - minY) * s]);
+  }
+  function tick(a, b, count = 1) {
+    const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const u = [(b[0] - a[0]) / length, (b[1] - a[1]) / length], m = mix(a, b);
+    return Array.from({ length: count }, (_, i) => {
+      const p = m.map((v, j) => v + (i - (count - 1) / 2) * 5 * u[j]);
+      return line([p[0] - u[1] * 5, p[1] + u[0] * 5], [p[0] + u[1] * 5, p[1] - u[0] * 5], false, orange);
+    }).join('');
+  }
+  function right(p, a, b) {
+    const unit = q => {
+      const d = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      return q.map((v, i) => (v - p[i]) * 10 / d);
+    };
+    const u = unit(a), v = unit(b), x = p.map((n, i) => n + u[i]), y = p.map((n, i) => n + v[i]);
+    return line(x, x.map((n, i) => n + v[i])) + line(y, y.map((n, i) => n + u[i]));
+  }
+  function arc(p, a, b, radius = 23) {
+    let start = Math.atan2(a[1] - p[1], a[0] - p[0]), end = Math.atan2(b[1] - p[1], b[0] - p[0]);
+    let delta = (end - start + Math.PI * 3) % (Math.PI * 2) - Math.PI;
+    end = start + delta;
+    return `<path d="M ${p[0] + radius * Math.cos(start)} ${p[1] + radius * Math.sin(start)} A ${radius} ${radius} 0 0 ${delta > 0 ? 1 : 0} ${p[0] + radius * Math.cos(end)} ${p[1] + radius * Math.sin(end)}" fill="none" stroke="${orange}" stroke-width="2"/>`;
+  }
+  const spec = (body, caption) => ({ body, caption: caption + ' Hình minh họa, không theo tỉ lệ.' });
+  const put = (lesson, slot, drawing) => { registry[`${lesson}:${slot}`] = drawing; };
+  function lesson(id, drawings) {
+    ['example:0', 'example:1', 'quiz'].forEach((slot, i) => put(id, slot, drawings[i]));
+  }
+  // Reviews repeat source exercises, not a lesson-wide representative diagram.
+  function repeat(id, sources) {
+    ['example:0', 'example:1', 'quiz'].forEach((slot, i) => {
+      if (sources[i]) registry[`${id}:${slot}`] = { ...registry[sources[i]] };
+    });
+  }
+  const key = (id, slot) => `${id}:${slot}`;
+  const rad = degrees => degrees * Math.PI / 180;
+  function angleQuad(angles, values, caption) {
+    const [a, b, c] = angles;
+    const A = [0, 0], B = [1, 0];
+    const C = [1 + 0.65 * Math.cos(rad(b - 180)), 0.65 * Math.sin(rad(b - 180))];
+    const u = [Math.cos(rad(b + c - 360)), Math.sin(rad(b + c - 360))];
+    const v = [Math.cos(rad(-a)), Math.sin(rad(-a))];
+    const cross = (x, y) => x[0] * y[1] - x[1] * y[0];
+    const t = -cross(C, v) / cross(u, v);
+    const points = fit([A, B, C, [C[0] + t * u[0], C[1] + t * u[1]]]);
+    const mid = center(points);
+    return spec(named(points, ['A', 'B', 'C', 'D']) + points.map((p, i) =>
+      arc(p, points[(i + 3) % 4], points[(i + 1) % 4], 17) + label(p, mid, values[i], -34)).join(''), caption);
+  }
+  const q10 = [
+    angleQuad([75, 110, 95, 80], ['75°', '110°', '95°', '?'], 'Ba góc đã biết của tứ giác ABCD; tìm góc D.'),
+    angleQuad([90, 90, 65, 115], ['90°', '90°', '65°', '?'], 'Tứ giác ABCD có hai góc vuông và góc C bằng 65°.'),
+    spec(named([[65, 185], [310, 205], [345, 90], [135, 50]], ['A', 'B', 'C', 'D']) +
+      text(210, 135, '∠A + ∠B + ∠C + ∠D = ?'), 'Xét tổng bốn góc trong của một tứ giác lồi.')
+  ];
+  lesson('g8-v1-b10', q10);
+
+  function trapezoid(angle, diagonal = false) {
+    let points;
+    if (diagonal) {
+      const h = Math.sqrt(32), x = Math.sqrt(68);
+      points = fit([[0, 0], [x + 2, 0], [x, -h], [2, -h]]);
+    } else {
+      const offset = 130 / Math.tan(rad(angle));
+      points = [[65, 205], [355, 205], [355 - offset, 75], [65 + offset, 75]];
+    }
+    const [A, B, C, D] = points, c = center(points);
+    let body = named(points, ['A', 'B', 'C', 'D']);
+    if (diagonal) {
+      body += line(A, C, true) + line(B, D, true) + side(A, D, c, '6 cm') + side(B, C, c, '?');
+      body += text(210, 29, 'AC = BD = 10 cm');
+    } else {
+      body += arc(A, B, D) + label(A, c, `${angle}°`, -43);
+      body += label(D, c, '?', -27);
+      if (angle === 68) body += label(B, c, '?', -27) + label(C, c, '?', -27);
+      body += tick(A, D) + tick(B, C) + text(210, 28, 'Hình thang cân; AB ∥ CD');
+    }
+    return spec(body, diagonal ? 'AB ∥ CD; hai đường chéo dài 10 cm, cạnh AD dài 6 cm.' : `Hình thang cân ABCD, AB ∥ CD, góc A bằng ${angle}°.`);
+  }
+  lesson('g8-v1-b11', [trapezoid(68), trapezoid(0, true), trapezoid(75)]);
+
+  function parallelogram(mode) {
+    let points;
+    if (mode === 'diagonals') {
+      const u = [4, 0], v = [3 * Math.cos(rad(65)), 3 * Math.sin(rad(65))];
+      points = fit([u, v, u.map(n => -n), v.map(n => -n)]);
+    } else {
+      const angle = mode === 'angle' ? 70 : 60, a = 8, b = 5;
+      points = fit([[0, 0], [a, 0], [a + b * Math.cos(rad(angle)), -b * Math.sin(rad(angle))],
+        [b * Math.cos(rad(angle)), -b * Math.sin(rad(angle))]]);
+    }
+    const [A, B, C, D] = points, c = center(points);
+    let body = named(points, ['A', 'B', 'C', 'D']), caption;
+    if (mode === 'perimeter') {
+      body += side(A, B, c, '8 cm') + side(B, C, c, '5 cm') + text(210, 25, 'AB ∥ CD; AD ∥ BC; P = ?');
+      caption = 'Hình bình hành có AB = 8 cm, BC = 5 cm.';
+    } else if (mode === 'angle') {
+      body += arc(A, B, D) + label(A, c, '70°', -42) + label(B, c, '?', -32);
+      caption = 'Hình bình hành ABCD có góc A bằng 70°; tìm góc B.';
+    } else {
+      body += line(A, C) + line(B, D) + text(c[0] + 8, c[1] - 8, 'O');
+      [[A, C, 1], [B, D, 2]].forEach(([p, q, n]) => {
+        body += tick(p, c, n) + tick(c, q, n);
+      });
+      body += text(210, 25, 'OA = OC = 4; OB = OD = 3');
+      caption = 'Hai đường chéo AC, BD cắt nhau tại O và được chia thành các cặp đoạn bằng nhau.';
+    }
+    return spec(body, caption);
+  }
+  lesson('g8-v1-b12', [parallelogram('perimeter'), parallelogram('diagonals'), parallelogram('angle')]);
+
+  function rectangle(mode) {
+    const points = [[85, 195], [335, 195], [335, 65], [85, 65]], [A, B, C, D] = points, O = center(points);
+    let body = named(points, ['A', 'B', 'C', 'D']), caption;
+    if (mode === 'proof') {
+      body += right(A, B, D) + text(210, 29, 'AB ∥ CD; AD ∥ BC; ∠A = 90°');
+      caption = 'Hình bình hành ABCD có góc A vuông; xét loại tứ giác.';
+    } else {
+      body += line(A, C) + line(B, D) + text(220, 121, 'O');
+      body += text(210, 28, `AC = ${mode === 'quiz' ? '10' : '14'} cm`);
+      body += text(mode === 'quiz' ? 139 : 281, 175, '?');
+      caption = `Hình chữ nhật ABCD, hai đường chéo cắt nhau tại O; tìm ${mode === 'quiz' ? 'OA' : 'OB'}.`;
+      body += right(A, B, D);
+    }
+    return spec(body, caption);
+  }
+  lesson('g8-v1-b13', [rectangle('length'), rectangle('proof'), rectangle('quiz')]);
+
+  function rhombus(square, quiz = false) {
+    const points = square ? [[140, 205], [290, 205], [290, 55], [140, 55]] :
+      [[65, 130], [210, 55], [355, 130], [210, 205]];
+    const [A, B, C, D] = points, c = center(points);
+    let body = named(points, ['A', 'B', 'C', 'D']) + points.map((p, i) => tick(p, points[(i + 1) % 4])).join('');
+    if (square) body += right(A, B, D);
+    if (!square) body += side(A, B, c, '7 cm') + text(210, 242, 'P = ?');
+    else body += text(210, 29, quiz ? 'Hình thoi; ∠A = 90°; loại hình: ?' : 'Hình chữ nhật; AB = BC');
+    return spec(body, !square ? 'Hình thoi có bốn cạnh bằng nhau, mỗi cạnh dài 7 cm.' :
+      quiz ? 'Hình thoi ABCD có một góc vuông.' : 'Hình chữ nhật ABCD có hai cạnh kề AB và BC bằng nhau.');
+  }
+  lesson('g8-v1-b14', [rhombus(false), rhombus(true), rhombus(true, true)]);
+
+  function triangle(ab, ac, bc, box) {
+    const x = (ab * ab + bc * bc - ac * ac) / (2 * bc);
+    return fit([[x, -Math.sqrt(ab * ab - x * x)], [0, 0], [bc, 0]], box);
+  }
+  function section(mode) {
+    const midpoint = mode.startsWith('mid'), fraction = midpoint ? 0.5 : mode === 'thalesQuiz' ? 0.4 : 1 / 3;
+    const points = triangle(9, mode === 'thalesQuiz' ? 15 : 12, 14), [A, B, C] = points, c = center(points);
+    const D = mix(A, B, fraction), E = mix(A, C, fraction);
+    let body = named(points, ['A', 'B', 'C']) + line(D, E, false, orange);
+    body += label(D, c, midpoint ? 'M' : 'D') + label(E, c, midpoint ? 'N' : 'E');
+    let caption;
+    if (mode === 'thales') {
+      body += side(A, D, c, '3') + side(A, E, c, '?') + text(210, 26, 'DE ∥ BC; AB = 9; AC = 12');
+      caption = 'D ∈ AB, E ∈ AC, DE ∥ BC; AD = 3, AB = 9, AC = 12.';
+    } else if (mode === 'thalesQuiz') {
+      body += side(A, E, c, '?') + text(210, 26, 'DE ∥ BC; AD/AB = 2/5; AC = 15');
+      caption = 'DE ∥ BC; AD/AB = 2/5 và AC = 15.';
+    } else {
+      body += tick(A, D) + tick(D, B);
+      if (mode !== 'midAC') body += tick(A, E, 2) + tick(E, C, 2);
+      if (mode === 'midMN') {
+        body += side(B, C, c, '18 cm') + text(225, D[1] - 8, '?');
+        caption = 'M, N là trung điểm AB, AC; BC dài 18 cm.';
+      } else if (mode === 'midAC') {
+        body += side(A, E, c, '5 cm') + text(210, 26, 'MN ∥ BC; AC = ?');
+        caption = 'M là trung điểm AB, MN ∥ BC, N ∈ AC và AN = 5 cm.';
+      } else {
+        body += text(225, D[1] - 8, '7 cm') + side(B, C, c, '?');
+        caption = 'MN là đường trung bình của tam giác ABC, MN dài 7 cm.';
+      }
+    }
+    return spec(body, caption);
+  }
+  function converse() {
+    const points = triangle(6, 9, 10), [A, B, C] = points, c = center(points);
+    const D = mix(A, B, 1 / 3), E = mix(A, C, 1 / 3);
+    return spec(named(points, ['A', 'B', 'C']) + line(D, E, false, orange) +
+      label(D, c, 'D') + label(E, c, 'E') +
+      side(A, D, c, '2') + side(D, B, c, '4') + side(A, E, c, '3') + side(E, C, c, '6') +
+      text(210, 25, 'DE ∥ BC ?'), 'D thuộc AB, E thuộc AC; AD = 2, DB = 4, AE = 3, EC = 6.');
+  }
+  lesson('g8-v1-b15', [section('thales'), converse(), section('thalesQuiz')]);
+  lesson('g8-v1-b16', [section('midMN'), section('midAC'), section('midQuiz')]);
+
+  function bisector(mode) {
+    const ab = mode === 0 ? 6 : 10, ac = mode === 0 ? 9 : mode === 1 ? 14 : 10;
+    const bc = mode === 0 ? 10 : 12;
+    const points = triangle(ab, ac, bc), [A, B, C] = points, c = center(points), D = mix(B, C, ab / (ab + ac));
+    let body = named(points, ['A', 'B', 'C']) + line(A, D, false, orange) + label(D, c, 'D');
+    body += arc(A, B, D, 25) + arc(A, D, C, 25) + side(A, B, c, String(ab)) + side(A, C, c, mode === 1 ? '?' : String(ac));
+    if (mode === 0) body += side(B, D, c, '?') + side(D, C, c, '?') + text(210, 25, 'AD là phân giác; BC = 10');
+    if (mode === 1) body += side(B, D, c, '5') + side(D, C, c, '7') + text(210, 25, 'AD là phân giác');
+    if (mode === 2) body += tick(A, B) + tick(A, C) + text(210, 25, 'AD là phân giác; quan hệ BD, DC: ?');
+    return spec(body, mode === 0 ? 'AB = 6, AC = 9, BC = 10; AD chia đôi góc A.' :
+      mode === 1 ? 'AD là phân giác, AB = 10, BD = 5, DC = 7; tìm AC.' :
+        'Tam giác ABC có AB = AC và AD là phân giác trong góc A.');
+  }
+  lesson('g8-v1-b17', [bisector(0), bisector(1), bisector(2)]);
+
+  put('g8-v1-b19', 'example:0', spec(
+    `<circle cx="185" cy="130" r="80" fill="${pale}" stroke="${green}" stroke-width="2"/>` +
+    `<path d="M185 130 L265 130 A80 80 0 0 0 185 50 Z" fill="${orange}" stroke="${green}" stroke-width="2"/>` +
+    text(222, 105, '?') + text(322, 85, '10 bạn') + text(210, 236, 'Cả nhóm: 40 bạn'),
+    'Hình quạt màu cam biểu diễn 10 trong tổng số 40 bạn; tìm góc ở tâm.'));
+
+  function axes(box = [65, 35, 285, 170], range = [-4, 7, -2, 9]) {
+    const [x, y, w, h] = box, [xmin, xmax, ymin, ymax] = range;
+    const s = Math.min(w / (xmax - xmin), h / (ymax - ymin));
+    const P = (a, b) => [x + (a - xmin) * s, y + h - (b - ymin) * s];
+    let body = line(P(xmin, 0), P(xmax, 0)) + line(P(0, ymin), P(0, ymax));
+    body += text(...P(xmax, 0).map((v, i) => v + (i ? -7 : 12)), 'x') +
+      text(...P(0, ymax).map((v, i) => v + (i ? -10 : 0)), 'y') +
+      text(...P(0, 0).map((v, i) => v + (i ? 16 : -12)), 'O', 13);
+    for (let a = Math.ceil(xmin); a <= xmax; a++) {
+      if (!a) continue;
+      const p = P(a, 0);
+      body += line([p[0], p[1] - 3], [p[0], p[1] + 3]);
+      if (a % 2 === 0) body += text(p[0], p[1] + 16, String(a), 11);
+    }
+    for (let b = Math.ceil(ymin); b <= ymax; b++) {
+      if (!b) continue;
+      const p = P(0, b);
+      body += line([p[0] - 3, p[1]], [p[0] + 3, p[1]]);
+      if (b % 2 === 0) body += text(p[0] - 13, p[1] + 4, String(b), 11);
+    }
+    return { P, body };
+  }
+  function construction(second) {
+    const { P, body: grid } = axes([65, 35, 285, 170], [-1, 8, -1, 5]);
+    const coordinates = second ? [[0, 0], [4, 0], [5, 3], [1, 3]] : [[0, 0], [6, 0], [6, 4], [0, 4]];
+    const points = coordinates.map(p => P(...p));
+    return spec(grid + named(points, second ? ['A', 'B', 'C ?', 'D'] : ['A', 'B', 'C', 'D ?']) +
+      text(210, 238, second ? 'A(0; 0), B(4; 0), D(1; 3)' : 'A(0; 0), B(6; 0), C(6; 4)'),
+    second ? 'Dựng C để ABCD là hình bình hành; các tọa độ đã cho ghi dưới hình.' :
+      'Dựng D để ABCD là hình chữ nhật; chưa ghi tọa độ cần tìm.');
+  }
+  lesson('g8-v1-c6-activity-3', [construction(false), construction(true),
+    spec(named([[130, 195], [290, 195], [290, 65], [130, 65]], ['A', 'B', 'C', 'D']) +
+      arc([130, 195], [290, 195], [130, 65]) + text(158, 171, '?'),
+    'Xét quan hệ cần có giữa hai cạnh kề AB, AD khi dựng hình chữ nhật.')]);
+
+  function pointExercise(quiz) {
+    const { P, body } = axes([65, 40, 285, 165], [-4, 4, -2, 4]);
+    const [x, y] = quiz ? [2, -1] : [-3, 2], p = P(x, y);
+    return spec(body + line(P(x, 0), p, true) + line(P(0, y), p, true) +
+      `<circle cx="${p[0]}" cy="${p[1]}" r="4" fill="${orange}"/>` +
+      text(p[0] + 24, p[1] - 10, quiz ? 'M' : 'A') +
+      text(210, 240, quiz ? 'M(2; −1); tung độ = ?' : 'A(−3; 2)'),
+    quiz ? 'Điểm M có hoành độ 2 và tung độ cần đọc từ cặp tọa độ (2; −1).' : 'Điểm A có tọa độ (−3; 2) trên mặt phẳng tọa độ.');
+  }
+  put('g8-v2-b27', 'example:1', pointExercise(false));
+  put('g8-v2-b27', 'quiz', pointExercise(true));
+  function plot(lines, range, labels, extra = '') {
+    const { P, body: grid } = axes([70, 40, 280, 165], range);
+    let body = grid;
+    lines.forEach(([a, b], i) => {
+      const [xmin, xmax, ymin, ymax] = range;
+      const candidates = [[xmin, a * xmin + b], [xmax, a * xmax + b], [(ymin - b) / a, ymin], [(ymax - b) / a, ymax]]
+        .filter(([x, y]) => x >= xmin - 1e-8 && x <= xmax + 1e-8 && y >= ymin - 1e-8 && y <= ymax + 1e-8);
+      const unique = candidates.filter((p, j) => !candidates.slice(0, j).some(q => Math.hypot(p[0] - q[0], p[1] - q[1]) < 1e-7));
+      body += line(P(...unique[0]), P(...unique[1]), false, i ? orange : green);
+    });
+    labels.forEach(([x, y, value]) => {
+      const p = P(x, y);
+      body += `<circle cx="${p[0]}" cy="${p[1]}" r="3.5" fill="${orange}"/>` +
+        text(p[0] + 27, p[1] - 12, value, 14);
+    });
+    return body + extra;
+  }
+  put('g8-v2-b28', 'example:0', spec(plot([[2, -1]], [-2, 4, -2, 6], []) +
+    text(210, 25, 'y = 2x − 1'), 'Đường thẳng y = 2x − 1 trên hệ trục tọa độ; xác định hai điểm để vẽ.'));
+  put('g8-v2-b28', 'example:1', spec(plot([[2, -1]], [-1, 5, -2, 7], [[3, 5, 'M(3; 5)']]) +
+    text(210, 25, 'M có thuộc y = 2x − 1 ?'), 'Xét vị trí điểm M(3; 5) so với đường thẳng đã cho.'));
+  put('g8-v2-b29', 'example:0', spec(plot([[3, -1]], [-1, 5, -2, 10], [[1, 2, 'A(1; 2)'], [3, 8, 'B(3; 8)']]) +
+    text(210, 25, 'Hệ số góc AB = ?'), 'Đường thẳng đi qua A(1; 2), B(3; 8); tìm hệ số góc.'));
+  const parallelLines = spec(plot([[-2, 1], [-2, -4]], [-3, 4, -6, 6], []) +
+    text(210, 25, 'y = −2x + 1; y = −2x − 4'), 'Hai đường thẳng có phương trình đã cho; xét vị trí tương đối.');
+  put('g8-v2-b29', 'example:1', parallelLines);
+  put('g8-v2-b29', 'quiz', spec(plot([[3, 2]], [-2, 3, -3, 8], []) +
+    text(210, 25, 'd: y = 3x + 2') + text(210, 238, 'Đường thẳng nào song song d ?'),
+    'Đường thẳng d có phương trình y = 3x + 2; chọn phương trình đường thẳng song song.'));
+  put('g8-v2-c6-activity-3', 'example:1', spec(plot([[-1, 3], [1, 1]], [-2, 5, -2, 6], []) +
+    text(210, 25, 'y = −x + 3; y = x + 1') + text(210, 238, 'Tọa độ giao điểm: ?'),
+    'Hai đường thẳng đã cho cắt nhau; chưa ghi tọa độ giao điểm cần tìm.'));
+
+  function pairedTriangles(kind) {
+    let left, rightPoints, leftLabels, rightLabels, heading, caption, extra = '';
+    if (kind === 'sides') {
+      left = triangle(6, 9, 8, [50, 110, 100, 90]);
+      rightPoints = triangle(9, 13.5, 12, [230, 65, 150, 135]);
+      leftLabels = ['6', '8', '']; rightLabels = ['9', '?', ''];
+      heading = 'ABC ∼ DEF'; caption = 'ABC ∼ DEF; AB = 6, DE = 9, BC = 8; tìm EF.';
+    } else if (kind === 'sss') {
+      left = triangle(3, 5, 4, [60, 125, 100, 75]);
+      rightPoints = triangle(6, 10, 8, [190, 50, 200, 150]);
+      leftLabels = ['3', '4', '5']; rightLabels = ['6', '8', '10'];
+      heading = 'Hai tam giác có đồng dạng ?'; caption = 'Hai tam giác có ba cạnh lần lượt 3, 4, 5 và 6, 8, 10.';
+    } else if (kind === 'aa') {
+      const ac = 5 * Math.sin(rad(70)) / Math.sin(rad(50));
+      const ab = 5 * Math.sin(rad(60)) / Math.sin(rad(50));
+      left = triangle(ab, ac, 5, [50, 105, 125, 95]);
+      rightPoints = triangle(ab, ac, 5, [225, 65, 165, 135]);
+      leftLabels = rightLabels = ['', '', ''];
+      [left, rightPoints].forEach(p => {
+        const c = center(p);
+        extra += label(p[0], c, '50°', -32) + label(p[1], c, '70°', -32);
+      });
+      heading = 'ABC và DEF'; caption = 'Góc A = góc D = 50°; góc B = góc E = 70°.';
+    } else if (kind === 'rightLegs' || kind === 'hypotenuse') {
+      const ratio = kind === 'rightLegs' ? 3 : 1.5;
+      const width = kind === 'rightLegs' ? 60 : 100, height = width * 0.75;
+      left = fit([[0, -3], [0, 0], [4, 0]], [55, 200 - height, width, height]);
+      rightPoints = fit([[0, -3 * ratio], [0, 0], [4 * ratio, 0]], [205, 200 - height * ratio, width * ratio, height * ratio]);
+      leftLabels = kind === 'rightLegs' ? ['3', '4', ''] : ['6', '', '10'];
+      rightLabels = kind === 'rightLegs' ? ['9', '12', ''] : ['9', '?', '15'];
+      extra += right(left[1], left[0], left[2]) + right(rightPoints[1], rightPoints[0], rightPoints[2]);
+      heading = kind === 'rightLegs' ? 'Hai tam giác vuông' : 'Tìm cạnh góc vuông còn lại';
+      caption = kind === 'rightLegs' ? 'Hai tam giác vuông có các cạnh góc vuông 3, 4 và 9, 12.' :
+        'Hai tam giác vuông có cạnh huyền 10, 15 và cạnh góc vuông tương ứng 6, 9.';
+    } else {
+      const ratio = kind === 'area' ? 2 : 1.5;
+      left = triangle(5, 6, 7, [50, 130, 85, 70]);
+      rightPoints = triangle(5, 6, 7, [210, 200 - 70 * ratio, 85 * ratio, 70 * ratio]);
+      leftLabels = rightLabels = ['', '', ''];
+      heading = kind === 'area' ? 'Tỉ số cạnh nhỏ/lớn = 1/2' : 'Tỉ số cạnh nhỏ/lớn = 2/3';
+      extra += text(110, 239, kind === 'area' ? 'S nhỏ / S lớn = ?' : 'P nhỏ = ?') +
+        (kind === 'area' ? '' : text(292, 239, 'P lớn = 30 cm'));
+      caption = kind === 'area' ? 'Hai tam giác đồng dạng có tỉ số cạnh nhỏ/lớn bằng 1/2.' :
+        'Hai tam giác đồng dạng có tỉ số cạnh nhỏ/lớn bằng 2/3; chu vi lớn 30 cm.';
+    }
+    let body = named(left, ['A', 'B', 'C']) + named(rightPoints, ['D', 'E', 'F']);
+    [[left, leftLabels], [rightPoints, rightLabels]].forEach(([p, labels]) => {
+      const c = center(p);
+      [[0, 1], [1, 2], [2, 0]].forEach(([a, b], i) => { if (labels[i]) body += side(p[a], p[b], c, labels[i], 15); });
+    });
+    return spec(body + extra + text(210, 25, heading), caption);
+  }
+  lesson('g8-v2-b33', [pairedTriangles('sides'), pairedTriangles('perimeter'), pairedTriangles('area')]);
+  const sas = (() => {
+    const left = triangle(5, 6, 7, [45, 80, 135, 120]), other = triangle(5, 6, 7, [235, 80, 135, 120]);
+    let body = named(left, ['A', 'B', 'C']) + named(other, ['D', 'E', 'F']);
+    [left, other].forEach(p => {
+      body += line(p[0], p[1], false, orange) + line(p[0], p[2], false, orange);
+      const c = center(p);
+      p.forEach(v => { body += label(v, c, '?', -22); });
+    });
+    return spec(body + text(210, 25, 'AB/DE = AC/DF; góc nào cần bằng nhau ?'),
+      'Hai cặp cạnh màu cam tương ứng tỉ lệ; xét góc cần thêm để dùng cạnh–góc–cạnh.');
+  })();
+  lesson('g8-v2-b34', [pairedTriangles('sss'), pairedTriangles('aa'), sas]);
+
+  function pythagoras(mode) {
+    const a = mode === 0 ? 6 : 5, b = mode === 0 ? 8 : 12;
+    const points = fit([[0, -a], [0, 0], [b, 0]]), [A, B, C] = points, c = center(points);
+    let body = named(points, ['A', 'B', 'C']) +
+      side(A, B, c, mode === 0 ? '6 cm' : '5') +
+      side(B, C, c, mode === 2 ? '?' : mode === 0 ? '8 cm' : '12') +
+      side(C, A, c, mode === 0 ? '?' : '13');
+    if (mode !== 1) body += right(B, A, C);
+    else body += arc(B, A, C) + label(B, c, '?', -29);
+    return spec(body, mode === 0 ? 'Tam giác vuông tại B có hai cạnh góc vuông dài 6 cm và 8 cm.' :
+      mode === 1 ? 'Tam giác có ba cạnh 5, 12, 13; chưa giả thiết góc vuông.' :
+        'Tam giác vuông tại B có cạnh huyền 13 và một cạnh góc vuông 5.');
+  }
+  lesson('g8-v2-b35', [pythagoras(0), pythagoras(1), pythagoras(2)]);
+  const right35 = (() => {
+    const small = fit([[0, 0], [0, -Math.tan(rad(35))], [1, 0]], [55, 130, 120, 70]);
+    const large = fit([[0, 0], [0, -Math.tan(rad(35))], [1, 0]], [215, 95, 175, 105]);
+    let body = '';
+    [small, large].forEach((p, i) => {
+      body += named(p, i ? ['D', 'E', 'F'] : ['A', 'B', 'C']) + right(p[0], p[1], p[2]);
+      body += arc(p[2], p[0], p[1]) + label(p[2], center(p), '35°', -35);
+    });
+    return spec(body + text(210, 25, 'Quan hệ giữa hai tam giác: ?'), 'Hai tam giác vuông cùng có một góc nhọn bằng 35°.');
+  })();
+  lesson('g8-v2-b36', [pairedTriangles('rightLegs'), pairedTriangles('hypotenuse'), right35]);
+
+  function scaledRect(mode) {
+    const a = mode === 0 ? 8 : mode === 1 ? 4 : 6, b = mode === 0 ? 5 : 4;
+    const k = mode === 1 ? 2 : 1.5, s = mode === 1 ? 17 : 15;
+    const small = [[45, 200], [45 + a * s, 200], [45 + a * s, 200 - b * s], [45, 200 - b * s]];
+    const big = [[215, 200], [215 + a * s * k, 200], [215 + a * s * k, 200 - b * s * k], [215, 200 - b * s * k]];
+    const c = center(small), d = center(big);
+    let body = polygon(small) + polygon(big);
+    if (mode === 1) body += text(c[0], c[1] + 5, 'S = 16 cm²') + text(d[0], d[1] + 5, 'S = ?') + text(210, 25, 'Cạnh mới gấp đôi cạnh cũ');
+    else {
+      body += side(small[0], small[1], c, String(a)) + side(small[1], small[2], c, String(b), 16);
+      body += side(big[0], big[1], d, mode === 2 ? '9' : '?') + side(big[1], big[2], d, mode === 2 ? '6' : '?', 16);
+      body += text(210, 25, mode === 0 ? 'Phóng đều 1,5 lần (đơn vị: cm)' : 'Hai hình chữ nhật có đồng dạng ?');
+    }
+    return spec(body, mode === 0 ? 'Ảnh hình chữ nhật 8 cm × 5 cm được phóng đều 1,5 lần.' :
+      mode === 1 ? 'Hình vuông có diện tích 16 cm², hình mới có cạnh gấp đôi.' :
+        'Hai hình chữ nhật có kích thước 6 × 4 và 9 × 6.');
+  }
+  lesson('g8-v2-b37', [scaledRect(0), scaledRect(1), scaledRect(2)]);
+
+  // Parallel projection of regular bases; S is above their true center O.
+  function pyramid(square, mode) {
+    const a = square ? mode === 0 ? 8 : mode === 1 ? 6 : 3 : 6;
+    const area = square ? a * a : mode === 1 ? 24 : mode === 2 ? 18 : a * a * Math.sqrt(3) / 4;
+    const baseA = square ? a : Math.sqrt(4 * area / Math.sqrt(3));
+    const h = mode === 0 ? Math.sqrt(25 - (square ? a / 2 : baseA * Math.sqrt(3) / 6) ** 2) :
+      square ? mode === 1 ? 4 : 6 : mode === 1 ? 9 : 5;
+    const base = square ? [[-a / 2, -a / 2], [a / 2, -a / 2], [a / 2, a / 2], [-a / 2, a / 2]] :
+      [[-baseA / 2, -baseA * Math.sqrt(3) / 6], [baseA / 2, -baseA * Math.sqrt(3) / 6], [0, baseA * Math.sqrt(3) / 3]];
+    const scale = Math.min(230 / (baseA * 1.35), 155 / (h + baseA * 0.55));
+    const project = ([x, y], z = 0) => [205 + scale * (x + 0.45 * y), 194 + scale * (0.32 * y - z)];
+    const points = base.map(p => project(p)), O = project([0, 0]), S = project([0, 0], h), M = mix(points[0], points[1]);
+    let body = polygon(points) + points.map(p => line(S, p)).join('') + line(S, O, true) +
+      label(S, O, 'S', 16) + text(O[0] - 12, O[1] + 4, 'O');
+    points.forEach((p, i) => { body += label(p, O, 'ABCD'[i], 15); });
+    if (mode === 0) {
+      body += line(S, M, true, orange) + text(M[0] + 12, M[1] + 2, 'M');
+      body += text(307, 90, 'SM = 5 cm') + text(210, 25, square ? 'a = 8 cm; S toàn phần = ?' : 'a = 6 cm; S xung quanh = ?');
+      body += tick(points[0], M) + tick(M, points[1]);
+    } else {
+      body += text(307, 90, `SO = ${h}${square || mode === 1 ? ' cm' : ''}`) +
+        text(210, 25, square ? `Đáy vuông cạnh ${a}; V = ?` : `S đáy = ${area}; V = ?`);
+    }
+    return spec(body, mode === 0 ? `Chóp ${square ? 'tứ' : 'tam'} giác đều, cạnh đáy ${a} cm, trung đoạn SM = 5 cm; M là trung điểm AB.` :
+      `Chóp ${square ? 'tứ' : 'tam'} giác đều có ${square ? `đáy vuông cạnh ${a}` : `diện tích đáy ${area}`}, đường cao SO = ${h}; SO vuông góc mặt đáy.`);
+  }
+  lesson('g8-v2-b38', [pyramid(false, 0), pyramid(false, 1), pyramid(false, 2)]);
+  lesson('g8-v2-b39', [pyramid(true, 0), pyramid(true, 1), pyramid(true, 2)]);
+
+  function shadows(quiz) {
+    const smallHeight = quiz ? 2 : 1.5, smallShadow = quiz ? 3 : 2, largeShadow = quiz ? 12 : 8;
+    const scale = 19, baseline = 200, origin = 105, largeHeight = largeShadow * smallHeight / smallShadow;
+    const A = [origin, baseline], B = [origin, baseline - largeHeight * scale], C = [origin + largeShadow * scale, baseline];
+    const D = [origin, baseline - smallHeight * scale], E = [origin + smallShadow * scale, baseline];
+    return spec(polygon([A, B, C]) + line(A, B) + line(D, E, false, orange) + right(A, B, C) +
+      text(58, D[1] + 3, `${String(smallHeight).replace('.', ',')} m`) +
+      text(78, B[1] + 40, 'h = ?') + text((A[0] + E[0]) / 2, 222, `${smallShadow} m`) +
+      text(255, 242, `Bóng cây: ${largeShadow} m`) + text(245, 25, 'Tia nắng song song'),
+    `Cọc cao ${String(smallHeight).replace('.', ',')} m có bóng ${smallShadow} m; cây có bóng ${largeShadow} m cùng lúc trên đất phẳng. Hai tam giác được đặt chung chân để so sánh.`);
+  }
+  const pathTriangle = (() => {
+    const p = fit([[0, -9], [0, 0], [12, 0]]), [A, B, C] = p, c = center(p);
+    return spec(named(p, ['A', 'B', 'C']) + right(B, A, C) + side(A, B, c, '9 m') +
+      side(B, C, c, '12 m') + line(A, C, true, orange) + side(A, C, c, 'd = ?'),
+    'Đường đi A–B–C gồm hai đoạn vuông góc dài 9 m và 12 m; AC là khoảng cách thẳng.');
+  })();
+  lesson('g8-v2-c6-activity-2', [shadows(false), pathTriangle, shadows(true)]);
+
+  repeat('g8-v1-c3-review-3', [key('g8-v1-b10', 'example:0'), key('g8-v1-b11', 'example:1'), key('g8-v1-b11', 'quiz')]);
+  repeat('g8-v1-c3-review-5', [key('g8-v1-b12', 'example:0'), key('g8-v1-b12', 'example:1'), key('g8-v1-b12', 'quiz')]);
+  repeat('g8-v1-c3-review-8', [key('g8-v1-b13', 'example:0'), key('g8-v1-b14', 'example:1'), key('g8-v1-b14', 'quiz')]);
+  repeat('g8-v1-c3-review-9', [key('g8-v1-b10', 'example:0'), key('g8-v1-b14', 'example:1'), key('g8-v1-b12', 'quiz')]);
+  ['g8-v1-c4-review-4', 'g8-v1-c4-review-5'].forEach(id => repeat(id,
+    [key('g8-v1-b15', 'example:0'), key('g8-v1-b17', 'example:1'), key('g8-v1-b16', 'quiz')]));
+  repeat('g8-v2-c2-review-7', [null, key('g8-v2-b29', 'example:1'), null]);
+  repeat('g8-v2-c2-review-8', [null, key('g8-v2-b29', 'example:1'), key('g8-v2-b27', 'quiz')]);
+  repeat('g8-v2-c4-review-3', [key('g8-v2-b33', 'example:0'), key('g8-v2-b34', 'example:1'), key('g8-v2-b34', 'quiz')]);
+  repeat('g8-v2-c4-review-7', [key('g8-v2-b35', 'example:0'), key('g8-v2-b37', 'example:1'), key('g8-v2-b36', 'quiz')]);
+  repeat('g8-v2-c4-review-8', [key('g8-v2-b33', 'example:0'), key('g8-v2-b37', 'example:1'), key('g8-v2-b35', 'quiz')]);
+  ['g8-v2-c5-review-3', 'g8-v2-c5-review-4'].forEach(id => repeat(id,
+    [key('g8-v2-b38', 'example:0'), key('g8-v2-b39', 'example:1'), key('g8-v2-b39', 'quiz')]));
+  repeat('g8-v2-c7-review-1', [null, key('g8-v2-b39', 'example:1'), null]);
+
+  window.GeometryExercises.register(8, registry);
+})();
+
+</script>
+<script>
+(function () {
+  'use strict';
+
+  const green = '#16766a', pale = '#dceee3', orange = '#e4ac62', ink = '#213c44';
+  const registry = {};
+  const text = (x, y, value, size = 15, anchor = 'middle') =>
+    window.MathFormat.svgText(x, y, value, size, ink, anchor);
+  const line = (a, b, color = green, dash = '') =>
+    `<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="${color}" stroke-width="2"${dash ? ` stroke-dasharray="${dash}"` : ''}/>`;
+  const path = (d, fill = 'none', color = green, dash = '') =>
+    `<path d="${d}" fill="${fill}" stroke="${color}" stroke-width="2"${dash ? ` stroke-dasharray="${dash}"` : ''}/>`;
+  const circle = (o, r, fill = 'none', color = green) =>
+    `<circle cx="${o[0]}" cy="${o[1]}" r="${r}" fill="${fill}" stroke="${color}" stroke-width="2"/>`;
+  const polygon = (points, fill = pale) =>
+    `<polygon points="${points.map(p => p.join(',')).join(' ')}" fill="${fill}" stroke="${green}" stroke-width="2"/>`;
+  const dot = (p, label, dx = 0, dy = -10) =>
+    circle(p, 2.5, green) + (label ? text(p[0] + dx, p[1] + dy, label, 14) : '');
+  const polar = (o, r, angle) => [
+    o[0] + r * Math.cos(angle * Math.PI / 180),
+    o[1] - r * Math.sin(angle * Math.PI / 180)
+  ];
+  const arc = (o, r, start, end, color = orange) => {
+    const a = polar(o, r, start), b = polar(o, r, end);
+    return path(`M ${a} A ${r} ${r} 0 ${end - start > 180 ? 1 : 0} 0 ${b}`, 'none', color);
+  };
+  const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  const unit = (a, b) => {
+    const d = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    return [(b[0] - a[0]) / d, (b[1] - a[1]) / d];
+  };
+  function right(p, a, b, size = 10) {
+    const u = unit(p, a), v = unit(p, b);
+    const q = [p[0] + size * u[0], p[1] + size * u[1]];
+    const s = [p[0] + size * v[0], p[1] + size * v[1]];
+    return path(`M ${q} L ${q[0] + size * v[0]} ${q[1] + size * v[1]} L ${s}`);
+  }
+  const note = value => text(210, 242, value, 15);
+  function add(key, body, caption) {
+    if (registry[key]) throw new Error(`Khóa hình bị lặp: ${key}`);
+    registry[key] = { body, caption: `${caption} Hình minh họa, không theo tỉ lệ.` };
+  }
+
+  function rectangle(ratio, length, width, inside, extra = '') {
+    const w = Math.min(230, 150 * ratio), h = w / ratio, x = 210 - w / 2, y = 125 - h / 2;
+    const a = [x, y], b = [x + w, y], c = [x + w, y + h], d = [x, y + h];
+    return polygon([a, b, c, d]) + right(a, b, d) + right(c, b, d) +
+      text(210, y - 14, length) + text(x - 12, 130, width, 15, 'end') +
+      text(210, 133, inside) + (extra ? note(extra) : '');
+  }
+  function triangle({ base = 8, height = 6, bottom = '', vertical = '', hyp = '', angle = 'α', topAngle = '', query = '' } = {}) {
+    const scale = Math.min(230 / base, 155 / height);
+    const a = [80, 205], b = [80 + base * scale, 205], c = [80 + base * scale, 205 - height * scale];
+    const degrees = Math.atan2(height, base) * 180 / Math.PI;
+    let body = polygon([a, b, c]) + right(b, a, c) +
+      dot(a, 'A', -13, 16) + dot(b, 'B', 12, 16) + dot(c, 'C', 13, -5);
+    if (angle) body += arc(a, 30, 0, degrees) + text(a[0] + 52, a[1] - 12, angle);
+    if (topAngle) body += text(c[0] - 24, c[1] + 37, topAngle);
+    if (bottom) body += text((a[0] + b[0]) / 2, 230, bottom);
+    if (vertical) body += text(b[0] + 15, (b[1] + c[1]) / 2 + 5, vertical, 15, 'start');
+    if (hyp) body += text((a[0] + c[0]) / 2 - 15, (a[1] + c[1]) / 2 - 14, hyp);
+    return body + (query ? text(210, 22, query, 16) : '');
+  }
+  function heightScene(distance, eye, rise, angle, object) {
+    const scale = 145 / (eye + rise), ground = 211;
+    const x = 80, foot = [x + distance * scale, ground];
+    const e = [x, ground - eye * scale], h = [foot[0], e[1]];
+    const top = [foot[0], ground - (eye + rise) * scale];
+    return line([45, ground], [365, ground], ink) +
+      line(foot, top) + line([x, ground], e, orange) + dot(e, 'M', -13, -5) +
+      line(e, top, orange) + line(e, h, green, '5 4') + right(h, e, top) +
+      arc(e, 32, 0, angle) + text(x + 54, e[1] - 9, `${angle}°`) +
+      text((x + foot[0]) / 2, 232, `${distance} m`) +
+      text(x - 10, (ground + e[1]) / 2 + 5, `${String(eye).replace('.', ',')} m`, 14, 'end') +
+      text(foot[0] + 16, (ground + top[1]) / 2, 'h = ?', 16, 'start') +
+      text(210, 24, object, 16);
+  }
+
+  function pointCircle(radius, distance, name, diameter = '') {
+    const o = [175, 125], r = 76, p = [175 + r * distance / radius, 125];
+    let b = circle(o, r) + dot(o, 'O', -10, 22) + line(o, p, orange) + dot(p, name, 12, 22);
+    b += line(o, [175, 49]) + text(158, 85, diameter ? 'R = ?' : `R = ${radius} cm`, 14, 'end');
+    b += text((o[0] + p[0]) / 2, 113, `O${name} = ${distance} cm`, 14);
+    if (diameter) b += line([99, 125], [251, 125], green, '4 4') + text(210, 24, diameter);
+    return b + note(`Vị trí của ${name} so với đường tròn?`);
+  }
+  function central(degrees, { radius = '', query = '', angleUnknown = false, sector = false } = {}) {
+    const o = [190, 132], r = 84, start = 10, end = start + degrees;
+    const a = polar(o, r, start), b = polar(o, r, end);
+    let body = circle(o, r);
+    if (sector) body += path(`M ${o} L ${a} A ${r} ${r} 0 ${degrees > 180 ? 1 : 0} 0 ${b} Z`, pale);
+    body += line(o, a) + line(o, b) + arc(o, r, start, end) + arc(o, 26, start, end);
+    body += dot(o, 'O', -12, 20) + dot(a, 'A', 12, 4) + dot(b, 'B', -10, -9);
+    const t = polar(o, 46, start + degrees / 2);
+    body += text(t[0], t[1] + 4, angleUnknown ? '?' : `${degrees}°`);
+    if (radius) body += text(285, 157, `R = ${radius}`, 14);
+    return body + (query ? note(query) : '');
+  }
+  function annulus(R, r) {
+    const o = [198, 126], big = 90, small = big * r / R;
+    return circle(o, big, pale) + circle(o, small, '#ffffff') +
+      line(o, polar(o, big, 25), orange) + line(o, polar(o, small, 150)) +
+      dot(o, 'O', 5, 20) + text(271, 88, `R = ${R}`, 15) +
+      text(144, 99, `r = ${r}`, 15) + note('Diện tích vành khuyên S = ?');
+  }
+  function circleLine(R, d) {
+    const o = [195, 106], r = 75, y = o[1] + r * d / R, h = [195, y];
+    return circle(o, r) + dot(o, 'O', -12, -9) +
+      line([65, y], [345, y], orange) + text(357, y + 5, 'a') +
+      line(o, h, green, '5 4') + right(h, o, [345, y]) +
+      line(o, [120, 106]) + text(143, 96, `R = ${R} cm`, 14) +
+      text(211, (106 + y) / 2, `d = ${d} cm`, 14, 'start') +
+      note('Số giao điểm của a và đường tròn?');
+  }
+  function tangent(R, OP) {
+    const o = [145, 145], r = 72, p = [145 + 72 * OP / R, 145];
+    const theta = Math.acos(R / OP) * 180 / Math.PI, a = polar(o, r, theta);
+    return circle(o, r) + line(o, p, green, '5 4') + line(o, a) + line(a, p, orange) +
+      right(a, o, p) + dot(o, 'O', -14, 14) + dot(a, 'A', 0, -13) + dot(p, 'P', 12, 5) +
+      text(132, 91, `OA = ${R} cm`, 14, 'end') + text((o[0] + p[0]) / 2, 173, `OP = ${OP} cm`, 14) +
+      text((a[0] + p[0]) / 2 + 14, (a[1] + p[1]) / 2 - 12, 'PA = ?') +
+      note('PA tiếp xúc đường tròn tại A.');
+  }
+  function twoCircles(R, r, d) {
+    const s = Math.min(17, 290 / (R + d + r), 88 / R);
+    const a = [65 + R * s, 119], b = [a[0] + d * s, 119];
+    return circle(a, R * s) + circle(b, r * s, 'none', orange) +
+      line(a, b, ink, '5 4') + dot(a, 'O', 0, 20) + dot(b, 'I', 0, 20) +
+      line(a, [a[0], a[1] - R * s]) + line(b, [b[0], b[1] - r * s], orange) +
+      text(a[0] - 8, a[1] - R * s / 2, `R = ${R}`, 14, 'end') +
+      text(b[0] + 9, b[1] - r * s / 2, `r = ${r}`, 14, 'start') +
+      text((a[0] + b[0]) / 2, 157, `OI = ${d}`, 14) +
+      note('Vị trí tương đối / số điểm chung?');
+  }
+  function inscribed(degrees, given, query, diameter = false, doubleVertex = false) {
+    const o = [195, 129], r = 85, start = 220, end = start + degrees;
+    const a = polar(o, r, start), b = polar(o, r, end), c = polar(o, r, 100);
+    let body = circle(o, r) + line(c, a) + line(c, b) + arc(o, r, start, end);
+    body += dot(o, 'O', 0, 19) + dot(a, 'A', -12, 9) + dot(b, 'B', 13, 9) + dot(c, 'C', -7, -13);
+    if (diameter) body += line(a, b, orange);
+    body += text(c[0] + 4, c[1] + 38, given === 'angle' ? `${degrees / 2}°` : '?', 16);
+    body += text(204, 229, given === 'arc' ? `Cung AB: ${degrees}°` : (diameter ? 'AB là đường kính' : 'Cung AB = ?'));
+    if (doubleVertex) {
+      const d = polar(o, r, 40);
+      body += line(d, a, orange) + line(d, b, orange) + dot(d, 'D', 12, -5) +
+        text(d[0] - 24, d[1] + 20, '?');
+    }
+    return body + text(210, 20, query, 15);
+  }
+  function circumRight(bottom, vertical, hyp, query, showCenter = true) {
+    const a = [104, 196], b = [280, 196], c = [280, 64], o = mid(a, c), r = 110;
+    return circle(o, r) + polygon([a, b, c], 'none') + right(b, a, c) +
+      line(a, c, orange) + dot(a, 'A', -12, 13) + dot(b, 'B', 12, 13) + dot(c, 'C', 12, -2) +
+      (showCenter ? dot(o, 'O', -12, -10) : '') +
+      (bottom ? text(193, 221, bottom) : '') +
+      (vertical ? text(294, 135, vertical, 14, 'start') : '') +
+      (hyp ? text(167, 112, hyp) : '') + text(210, 19, query, 16);
+  }
+  function equilateral(circum = true, radii = true) {
+    const o = [210, 132], R = 90, r = 45;
+    const points = [90, 210, 330].map(a => polar(o, R, a));
+    let b = (circum ? circle(o, R) : '') + polygon(points, 'none') + circle(o, r) +
+      dot(o, 'I', -11, 0);
+    points.forEach((p, i) => { b += dot(p, 'ABC'[i], i === 1 ? -12 : 12, i ? 14 : -10); });
+    if (radii) {
+      b += line(o, points[0], orange) + line(o, [210, 177], orange) +
+        right([210, 177], o, points[2]) + text(227, 88, 'R = ?', 14, 'start') +
+        text(227, 158, 'r = ?', 14, 'start') + text(210, 203, 'AB = BC = CA = 6 cm');
+    }
+    return b;
+  }
+  function cyclic(angles, labels, drawCircle = true) {
+    const o = [210, 129], r = 88;
+    const points = angles.map(a => polar(o, r, a + 25));
+    let b = (drawCircle ? circle(o, r) : '') + polygon(points, 'none');
+    points.forEach((p, i) => {
+      const u = unit(o, p);
+      b += dot(p, 'ABCD'[i], u[0] * 16, u[1] * 16 + 4);
+      if (labels[i]) b += text(o[0] + (p[0] - o[0]) * 0.65, o[1] + (p[1] - o[1]) * 0.65 + 5, labels[i], 14);
+    });
+    return b;
+  }
+  function regular(n, query, rotation = false) {
+    const o = [210, 129], r = 87, points = Array.from({ length: n }, (_, i) => polar(o, r, 90 + i * 360 / n));
+    let b = circle(o, r) + polygon(points) + dot(o, 'O', 12, 16);
+    b += line(o, points[0], orange) + line(o, points[1], orange) + arc(o, 29, 90, 90 + 360 / n);
+    const q = polar(o, 46, 90 + 180 / n);
+    b += text(q[0], q[1], '?') + dot(points[0], 'A', 0, -12) + dot(points[1], 'B', -15, 0);
+    if (!rotation) b += text(points[0][0] + 13, points[0][1] + 29, '?');
+    return b + note(query);
+  }
+  function cylinder(rLabel, hLabel, query, radius = 3, height = 7) {
+    const r = Math.min(67, 140 * radius / height), h = Math.min(140, 67 * height / radius);
+    const x = 210, top = 43, bottom = top + h, ry = r * 0.3;
+    return path(`M ${x - r} ${top} L ${x - r} ${bottom} A ${r} ${ry} 0 0 0 ${x + r} ${bottom} L ${x + r} ${top}`, pale) +
+      `<ellipse cx="${x}" cy="${top}" rx="${r}" ry="${ry}" fill="${pale}" stroke="${green}" stroke-width="2"/>` +
+      path(`M ${x - r} ${bottom} A ${r} ${ry} 0 0 1 ${x + r} ${bottom}`, 'none', green, '5 4') +
+      line([x, top], [x, bottom], ink, '5 4') +
+      line([x, top], [x + r, top], orange) + dot([x, top], 'O', -12, -8) +
+      text(x + r / 2, top - 13, rLabel, 14) +
+      line([x + r + 14, top], [x + r + 14, bottom], orange) +
+      text(x + r + 22, (top + bottom) / 2, hLabel, 14, 'start') + note(query);
+  }
+  function cone(rLabel, hLabel, query, radius = 3, height = 4) {
+    const r = Math.min(85, 140 * radius / height), h = Math.min(140, 85 * height / radius);
+    const a = [200, 39], o = [200, 39 + h], l = [200 - r, o[1]], rr = [200 + r, o[1]], ry = r * 0.28;
+    return path(`M ${a} L ${l} A ${r} ${ry} 0 0 0 ${rr} Z`, pale) +
+      path(`M ${l} A ${r} ${ry} 0 0 1 ${rr}`, 'none', green, '5 4') +
+      line(a, o, ink, '5 4') + line(o, rr, orange, '5 4') + right(o, a, rr) +
+      dot(a, 'S', 0, -12) + dot(o, 'O', -13, 17) +
+      text(185, (a[1] + o[1]) / 2, hLabel, 14, 'end') +
+      text(200 + r / 2, o[1] + 23, rLabel, 14) +
+      text(220 + r / 2, (a[1] + o[1]) / 2 - 5, 'l = ?', 14, 'start') + note(query);
+  }
+  function sphere(label, query, diameter = false) {
+    const o = [210, 120], r = 83;
+    let b = circle(o, r, pale) +
+      path('M 127 120 A 83 25 0 0 0 293 120') +
+      path('M 127 120 A 83 25 0 0 1 293 120', 'none', green, '5 4') +
+      line(diameter ? [127, 120] : o, [293, 120], orange) + dot(o, 'O', -10, -12) +
+      text(250, 146, label, 15);
+    return b + note(query);
+  }
+  function pairedSolids(query) {
+    return `<g transform="translate(-8 25) scale(.7)">${cylinder('r', 'h', '', 3, 5)}</g>` +
+      `<g transform="translate(143 25) scale(.7)">${cone('r', 'h', '', 3, 5)}</g>` +
+      text(114, 199, 'Hình trụ', 15) + text(285, 199, 'Hình nón', 15) + note(query);
+  }
+  function pie(fractions, labels) {
+    const o = [175, 128], r = 88;
+    let start = 90, b = circle(o, r);
+    fractions.forEach((f, i) => {
+      const end = start + 360 * f, a = polar(o, r, start), c = polar(o, r, end);
+      b += path(`M ${o} L ${a} A ${r} ${r} 0 ${f > 0.5 ? 1 : 0} 0 ${c} Z`, i % 2 ? pale : '#ffffff');
+      const p = polar(o, r * 0.64, (start + end) / 2);
+      b += text(p[0], p[1] + 4, labels[i], 14);
+      start = end;
+    });
+    return b + text(308, 110, 'Góc quạt', 15) + text(308, 137, 'α = ?', 18);
+  }
+
+  add('g9-v1-b3:example:1', rectangle(11 / 6, 'Dài = ? m', 'Rộng = ? m', 'Chu vi 34 m', 'Chiều dài hơn chiều rộng 5 m.'),
+    'Hình chữ nhật có chu vi 34 m, dài hơn rộng 5 m.');
+  add('g9-v1-b11:example:0', triangle({ bottom: 'kề: 8 cm', vertical: 'đối: 6 cm', hyp: '? cm', query: 'sin α = ?; tan α = ?' }),
+    'Tam giác vuông có cạnh đối góc α là 6 cm, cạnh kề là 8 cm.');
+  add('g9-v1-b11:example:1',
+    `<g transform="translate(2 18) scale(.54)">${triangle({ base: 1, height: Math.sqrt(3), angle: '60°', query: 'cos 60° = ?' })}</g>` +
+    `<g transform="translate(201 18) scale(.54)">${triangle({ base: 1, height: 1, angle: '45°', query: 'cot 45° = ?' })}</g>` +
+    note('Hai tam giác vuông xét riêng biệt.'),
+    'Hai góc nhọn 60° và 45° trong hai tam giác vuông.');
+  add('g9-v1-b11:quiz', triangle({ bottom: 'cạnh kề', vertical: 'cạnh đối', hyp: 'cạnh huyền', query: 'cos α = ?' }),
+    'Tên cạnh được xét theo góc nhọn α trong tam giác vuông tại B.');
+  add('g9-v1-b12:example:0', triangle({ base: 4, height: 4 * Math.sqrt(3), hyp: 'Thang 8 m', vertical: 'h = ?', angle: '60°' }),
+    'Thang dài 8 m hợp với mặt đất nằm ngang góc 60°; tường thẳng đứng.');
+  add('g9-v1-b12:example:1', triangle({ base: 12, height: 12, bottom: '12 m', vertical: 'h = ?', angle: '45°' }),
+    'Điểm quan sát ở mặt đất cách chân cột thẳng đứng 12 m, góc nâng 45°.');
+  add('g9-v1-b12:quiz', triangle({ base: Math.sqrt(3), height: 1, hyp: '10 cm', vertical: '? cm', angle: '30°' }),
+    'Tam giác vuông có cạnh huyền 10 cm và góc nhọn 30°.');
+  add('g9-v1-c4-review79:example:0', triangle({ base: 12, height: 5, bottom: '12 cm', vertical: '5 cm', hyp: '? cm', query: 'sin α = ?' }),
+    'Tam giác vuông có hai cạnh góc vuông 5 cm và 12 cm; α đối diện cạnh 5 cm.');
+  add('g9-v1-c4-review79:example:1', triangle({ base: Math.sqrt(3), height: 1, bottom: 'kề = ? cm', hyp: '14 cm', angle: '30°' }),
+    'Tam giác vuông có cạnh huyền 14 cm và góc 30°; cần tìm cạnh kề.');
+  add('g9-v1-c4-review79:quiz', triangle({ angle: 'α', topAngle: 'β', query: 'α + β = ?' }),
+    'α và β là hai góc nhọn trong cùng một tam giác vuông.');
+  add('g9-v1-c4-review81:example:0', heightScene(10, 1.5, 10, 45, 'Cột thẳng đứng; mặt đất nằm ngang'),
+    'Mắt cao 1,5 m, cách chân cột 10 m; góc nâng 45°.');
+  add('g9-v1-c4-review81:example:1', triangle({ base: Math.sqrt(3), height: 1, hyp: 'Dây 18 m', bottom: 'Hình chiếu = ? m', angle: '30°' }),
+    'Dây thẳng dài 18 m hợp với phương ngang góc 30°.');
+  add('g9-v1-c4-review81:quiz', triangle({ bottom: 'kề (đã biết)', vertical: 'đối = ?', query: 'Chọn hệ thức tìm cạnh đối.' }),
+    'Tam giác vuông cho cạnh kề và góc nhọn α; cần tìm cạnh đối.');
+
+  add('g9-v1-b13:example:0', pointCircle(5, 3, 'M'), 'Đường tròn tâm O bán kính 5 cm, OM = 3 cm.');
+  add('g9-v1-b13:example:1', pointCircle(21, 21, 'N', 'Đường kính bánh xe: 42 cm'),
+    'Bánh xe có đường kính 42 cm; ON = 21 cm.');
+  add('g9-v1-b13:quiz', pointCircle(4, 6, 'M'), 'Đường tròn bán kính 4 cm; điểm M cách tâm 6 cm.');
+  add('g9-v1-b14:example:0', central(110, { query: 'Số đo cung nhỏ AB = ?; cung lớn AB = ?' }),
+    'Hai bán kính OA, OB tạo góc ở tâm 110°.');
+  {
+    const o = [205, 128], r = 87;
+    const points = [15, 85, 165, 265].map(a => polar(o, r, a));
+    let b = circle(o, r) + line(points[0], points[1]) + line(points[2], points[3], orange) +
+      arc(o, r, 15, 85) + arc(o, r, 165, 265);
+    points.forEach((p, i) => { const u = unit(o, p); b += dot(p, 'ABCD'[i], 15 * u[0], 15 * u[1] + 4); });
+    b += text(261, 58, '70°') + text(113, 144, '100°') + note('So sánh dây AB và CD?');
+    add('g9-v1-b14:example:1', b, 'Trên cùng đường tròn, cung nhỏ AB là 70°, cung nhỏ CD là 100°.');
+  }
+  add('g9-v1-b14:quiz', central(80, { query: 'Số đo cung nhỏ AB = ?' }), 'Góc ở tâm AOB bằng 80°.');
+  add('g9-v1-b15:example:0', central(60, { radius: '9 cm', sector: true, query: 'Độ dài cung AB = ?; diện tích quạt = ?' }),
+    'Quạt tròn bán kính 9 cm, góc ở tâm 60°.');
+  add('g9-v1-b15:example:1', annulus(7, 4), 'Vành khuyên đồng tâm có hai bán kính 7 cm và 4 cm.');
+  add('g9-v1-b15:quiz', central(90, { radius: '4 cm', sector: true, query: 'Diện tích quạt S = ?' }),
+    'Quạt tròn có góc ở tâm 90°, bán kính 4 cm.');
+  add('g9-v1-c5-review96:example:0', central(120, { radius: '6 cm', query: 'Độ dài cung AB = ?' }),
+    'Cung tròn 120° thuộc đường tròn bán kính 6 cm.');
+  add('g9-v1-c5-review96:example:1', central(180, { radius: '5 cm', sector: true, query: 'Diện tích quạt S = ?' }),
+    'Quạt tròn bán kính 5 cm có góc ở tâm 180°.');
+  add('g9-v1-c5-review96:quiz', annulus(5, 3), 'Vành khuyên có hai bán kính R = 5, r = 3, cùng đơn vị độ dài.');
+  add('g9-v1-b16:example:0', circleLine(5, 3), 'Đường thẳng a cách tâm đường tròn 3 cm; bán kính 5 cm.');
+  add('g9-v1-b16:example:1', tangent(6, 10), 'PA tiếp xúc tại A; OA = 6 cm, OP = 10 cm.');
+  {
+    const o = [160, 125], a = [240, 125];
+    add('g9-v1-b16:quiz', circle(o, 80) + line(o, a) + line([240, 30], [240, 220], orange) +
+      dot(o, 'O', -12, 16) + dot(a, 'A', 14, 5) + text(267, 32, 't') +
+      text(218, 104, '?', 20) + note('t là tiếp tuyến tại A; góc giữa t và OA = ?'),
+    'Đường thẳng t tiếp xúc đường tròn tâm O tại A.');
+  }
+  add('g9-v1-b17:example:0', twoCircles(6, 2, 7), 'Hai đường tròn có R = 6 cm, r = 2 cm, khoảng cách tâm 7 cm.');
+  add('g9-v1-b17:example:1', twoCircles(5, 3, 2), 'Hai đường tròn có bán kính 5 cm và 3 cm; khoảng cách tâm 2 cm.');
+  add('g9-v1-b17:quiz', twoCircles(4, 3, 7), 'Hai đường tròn có R = 4, r = 3, khoảng cách tâm 7, cùng đơn vị.');
+  add('g9-v1-c5-review108:example:0', circleLine(8, 8), 'Bán kính 8 cm; khoảng cách vuông góc từ tâm đến đường thẳng là 8 cm.');
+  add('g9-v1-c5-review108:example:1', twoCircles(7, 2, 3), 'Hai bán kính 7 cm và 2 cm, khoảng cách tâm 3 cm.');
+  add('g9-v1-c5-review108:quiz', twoCircles(6, 4, 5), 'Hai bán kính 6 và 4; khoảng cách tâm 5, cùng đơn vị.');
+  add('g9-v1-c5-review112:example:0', tangent(5, 13), 'PA tiếp xúc tại A; OP = 13 cm, OA = 5 cm.');
+  add('g9-v1-c5-review112:example:1', central(45, { radius: '8 cm', sector: true, query: 'Diện tích quạt S = ?' }),
+    'Quạt tròn có góc ở tâm 45°, bán kính 8 cm.');
+  add('g9-v1-c5-review112:quiz', circle([210, 126], 84) + line([126, 126], [294, 126], orange) +
+    dot([126, 126], 'A', -12, 0) + dot([294, 126], 'B', 12, 0) + dot([210, 126], 'O', 0, 20) +
+    text(210, 104, 'AB = 18 cm') + text(250, 151, 'R = ?') + note('AB là đường kính.'),
+    'Đường kính AB dài 18 cm, đi qua tâm O.');
+  add('g9-v1-cactivities-activity116:example:0', heightScene(9, 1.4, 9, 45, 'Cây thẳng đứng; dụng cụ tại M'),
+    'Dụng cụ cao 1,4 m, cách chân cây 9 m, góc nâng 45°.');
+  add('g9-v1-cactivities-activity116:example:1', triangle({ base: 16, height: 16 / Math.sqrt(3), bottom: '16 m', vertical: '? m', angle: '30°' }),
+    'Tam giác vuông có cạnh ngang 16 m và góc quan sát 30°; cần tìm cạnh đối.');
+  add('g9-v1-cactivities-activity116:quiz',
+    line([80, 214], [330, 214], ink) + line([280, 214], [280, 54]) +
+    line([100, 187.3333333333], [280, 187.3333333333], green, '5 4') +
+    line([100, 214], [100, 187.3333333333], orange) + dot([100, 187.3333333333], 'M', -12, -8) +
+    text(87, 206, '1,6 m', 14, 'end') + text(267, 125, '8 m', 15, 'end') +
+    text(300, 137, 'h = ?', 16, 'start') + note('Mặt đất nằm ngang; vật thẳng đứng.'),
+    'Mắt M cao 1,6 m; phần vật cao hơn mắt là 8 m.');
+
+  add('g9-v2-b21:example:0', rectangle(8 / 5, 'x + 3 (m)', 'x (m)', 'S = 40 m²', 'x > 0; kích thước = ?'),
+    'Hình chữ nhật dài hơn rộng 3 m, diện tích 40 m².');
+  add('g9-v2-b21:quiz', rectangle(1, '? m', '? m', 'S = 49 m²'), 'Hình vuông có diện tích 49 m²; cần tìm độ dài cạnh.');
+  add('g9-v2-c6-review28:example:1', rectangle(8 / 6, 'x + 2 (m)', 'x (m)', 'S = 48 m²', 'x > 0; kích thước = ?'),
+    'Hình chữ nhật rộng x m, dài (x + 2) m và có diện tích 48 m².');
+  add('g9-v2-b23:example:0', pie([0.3, 0.7], ['9 phiếu', 'còn lại']) + text(210, 22, 'Tổng: 30 phiếu'),
+    'Biểu đồ quạt cho lựa chọn có 9 trong 30 phiếu; cần tìm góc quạt của lựa chọn đó.');
+  add('g9-v2-c7-review43:example:1', pie([0.4, 0.6], ['40%', '60%']) + text(210, 22, 'Tổng: 50 quan sát'),
+    'Một nhóm chiếm 40% trong 50 quan sát; góc quạt của nhóm chưa biết.');
+  add('g9-v2-c7-review54:example:1', pie([0.25, 0.75], ['12', 'còn lại']) + text(210, 22, 'Tổng: 48 quan sát'),
+    'Nhóm cần xét có 12 trong 48 quan sát; cần tính phần trăm và góc quạt.');
+
+  add('g9-v2-b27:example:0', inscribed(130, 'arc', '∠ACB = ?'), 'Góc ACB nội tiếp chắn cung AB 130° không chứa C.');
+  add('g9-v2-b27:example:1', inscribed(180, '', '∠ACB = ?', true), 'AB là đường kính; C thuộc đường tròn, khác A và B.');
+  add('g9-v2-b27:quiz', inscribed(70, 'angle', 'Số đo cung AB không chứa C = ?'), 'Góc nội tiếp ACB bằng 35°.');
+  add('g9-v2-b28:example:0', circumRight('6 cm', '8 cm', '', 'Bán kính ngoại tiếp R = ?'),
+    'Tam giác vuông tại B có hai cạnh góc vuông 6 cm và 8 cm.');
+  add('g9-v2-b28:example:1', equilateral(), 'Tam giác đều cạnh 6 cm, có đường tròn ngoại tiếp và nội tiếp.');
+  add('g9-v2-b28:quiz', equilateral(false, false) + note('Tâm I là giao của những đường nào?'),
+    'Đường tròn tâm I tiếp xúc ba cạnh tam giác; cần xác định cách dựng tâm.');
+  add('g9-v2-c9-review78:example:0', inscribed(150, 'arc', 'Góc nội tiếp ACB = ?'),
+    'Cung AB không chứa đỉnh C có số đo 150°.');
+  add('g9-v2-c9-review78:example:1', circumRight('', '', '18 cm', 'Bán kính ngoại tiếp R = ?'),
+    'Tam giác vuông có cạnh huyền AC dài 18 cm.');
+  add('g9-v2-c9-review78:quiz', inscribed(120, '', 'So sánh ∠ACB và ∠ADB?', false, true),
+    'Hai góc nội tiếp ACB và ADB cùng chắn cung AB không chứa C, D.');
+  add('g9-v2-b29:example:0', cyclic([0, 70, 210, 286], ['108°', '75°', '?', '?']) + note('ABCD nội tiếp; ∠C = ?; ∠D = ?'),
+    'Tứ giác ABCD nội tiếp có góc A bằng 108°, góc B bằng 75°.');
+  add('g9-v2-b29:example:1', cyclic([0, 60, 180, 244], ['92°', '', '88°', ''], false) + note('ABCD có nội tiếp được không?'),
+    'Tứ giác lồi ABCD có hai góc đối A = 92°, C = 88°; chưa vẽ đường tròn kết luận.');
+  add('g9-v2-b29:quiz', cyclic([0, 60, 120, 240], ['', '120°', '', '?']) + note('ABCD nội tiếp; ∠D = ?'),
+    'Tứ giác ABCD nội tiếp có góc B bằng 120°.');
+  add('g9-v2-b30:example:0', regular(6, 'Lục giác đều: góc ở tâm = ?; góc trong = ?'),
+    'Lục giác đều, O là tâm, A và B là hai đỉnh liên tiếp.');
+  add('g9-v2-b30:example:1', regular(8, 'Góc quay dương nhỏ nhất quanh O = ?', true),
+    'Bát giác đều; xét phép quay quanh tâm đưa hình trùng chính nó.');
+  add('g9-v2-b30:quiz', regular(5, 'Ngũ giác đều: góc trong tại A = ?'),
+    'Ngũ giác đều có năm cạnh và năm góc bằng nhau.');
+  add('g9-v2-c9-review90:example:0', cyclic([0, 60, 180, 254], ['?', '', '83°', '']) + note('ABCD nội tiếp; ∠A = ?'),
+    'Tứ giác ABCD nội tiếp có góc C bằng 83°.');
+  add('g9-v2-c9-review90:example:1', regular(10, 'Thập giác đều: góc AOB = ?', true),
+    'Thập giác đều có tâm O, A và B là hai đỉnh liên tiếp.');
+  {
+    const a = [100, 65], b = [320, 65], c = [320, 195], d = [100, 195];
+    add('g9-v2-c9-review90:quiz', polygon([a, b, c, d]) + right(a, b, d) + right(b, a, c) +
+      right(c, b, d) + right(d, a, c) + dot(a, 'A', -12, -7) + dot(b, 'B', 12, -7) +
+      dot(c, 'C', 12, 17) + dot(d, 'D', -12, 17) + note('Có đường tròn đi qua cả A, B, C, D không?'),
+    'ABCD là hình chữ nhật; chưa vẽ đường tròn để không kết luận thay người học.');
+  }
+  add('g9-v2-c9-review92:example:0', inscribed(96, 'angle', 'Số đo cung AB không chứa C = ?'),
+    'Góc nội tiếp ACB bằng 48°.');
+  add('g9-v2-c9-review92:example:1', central(30, { query: 'Góc quay một bước 30°; số cạnh n = ?' }) +
+    text(210, 22, 'OA, OB đi qua hai đỉnh liên tiếp'),
+    'Hai bán kính tới hai đỉnh liên tiếp của đa giác đều tạo góc 30°; chỉ vẽ một phần để không lộ số cạnh.');
+  add('g9-v2-c9-review92:quiz', circumRight('', '', '', 'Tâm ngoại tiếp tam giác nằm ở đâu?', false),
+    'Tam giác ABC vuông tại B và đường tròn đi qua ba đỉnh; chưa đánh dấu tâm.');
+
+  add('g9-v2-b31:example:0', cylinder('r = 3 cm', 'h = 7 cm', 'V = ?; diện tích toàn phần = ?'),
+    'Hình trụ có bán kính đáy 3 cm, chiều cao 7 cm; nét đứt là phần khuất.');
+  add('g9-v2-b31:example:1', cone('r = 3 cm', 'h = 4 cm', 'l = ?; V = ?; diện tích xung quanh = ?'),
+    'Hình nón có bán kính đáy 3 cm, chiều cao vuông góc 4 cm; nét đứt là phần khuất.');
+  add('g9-v2-b31:quiz', pairedSolids('Cùng r và h; V nón so với V trụ = ?'),
+    'Hình trụ và hình nón cùng bán kính đáy r, cùng chiều cao h.');
+  add('g9-v2-b32:example:0', sphere('R = 3 cm', 'Diện tích mặt cầu S = ?; thể tích V = ?'),
+    'Hình cầu bán kính 3 cm; nửa đường xích đạo khuất vẽ nét đứt.');
+  add('g9-v2-b32:example:1',
+    `<g transform="translate(47 68) scale(.48)">${sphere('d = 4 cm', '', true)}</g>` +
+    `<g transform="translate(76 10) scale(.96)">${sphere('d = 8 cm', '', true)}</g>` +
+    note('Diện tích và thể tích tăng mấy lần?'),
+    'Hai hình cầu có đường kính lần lượt 4 cm và 8 cm.');
+  add('g9-v2-b32:quiz', sphere('R = 2 cm', 'Thể tích hình cầu V = ?'), 'Hình cầu có bán kính 2 cm.');
+  add('g9-v2-c10-review106:example:0',
+    cylinder('d = 10 cm', 'h = 8 cm', 'Thể tích V = ?', 5, 8)
+      .replace(line([210, 43], [277, 43], orange), line([143, 43], [277, 43], orange)),
+    'Hình trụ có đường kính đáy 10 cm, chiều cao 8 cm.');
+  add('g9-v2-c10-review106:example:1', sphere('R = 6 cm', 'Diện tích mặt cầu S = ?'), 'Hình cầu có bán kính 6 cm.');
+  add('g9-v2-c10-review106:quiz', cylinder('r', 'h', 'V = ? (đơn vị)', 3, 5) + text(210, 21, 'Các độ dài đo bằng cm'),
+    'Một khối trụ có các kích thước đo bằng cm; cần chọn đơn vị đo thể tích.');
+  add('g9-v2-c10-review108:example:0', cone('r = 5 cm', 'h = 12 cm', 'Diện tích xung quanh = ?', 5, 12),
+    'Hình nón có bán kính đáy 5 cm, chiều cao 12 cm; đường sinh chưa biết.');
+  add('g9-v2-c10-review108:example:1', pairedSolids('V trụ = 81π cm³; V nón = ?'),
+    'Hình trụ có thể tích 81π cm³; hình nón cùng đáy và cùng chiều cao.');
+  add('g9-v2-c10-review108:quiz', cylinder('r = 2 cm', 'h = 5 cm', 'Diện tích xung quanh = ?', 2, 5),
+    'Hình trụ có bán kính đáy 2 cm, chiều cao 5 cm.');
+
+  {
+    const a = [100, 151], b = [320, 151], m = [210, 151];
+    add('g9-v2-cactivities-activity115:example:0',
+      line([65, 151], [355, 151], ink) + line([210, 216], [210, 32], ink) +
+      dot(a, 'A(−4; 0)', 0, 25) + dot(b, 'B(4; 0)', 0, 25) + dot(m, 'O', -12, 20) +
+      text(365, 155, 'x') + text(222, 29, 'y') +
+      text(210, 20, 'Đường trung trực AB = ?') + note('Tìm đường thẳng cách đều A và B.'),
+      'A(−4; 0), B(4; 0) trên trục hoành; hệ trục tọa độ dùng để dựng trung trực.');
+    const aa = [155, 143], bb = [265, 143], cc = [210, 143 - 55 * Math.sqrt(3)];
+    add('g9-v2-cactivities-activity115:example:1',
+      circle(aa, 110) + circle(bb, 110, 'none', orange) + polygon([aa, bb, cc], 'none') +
+      dot(aa, 'A', -12, 18) + dot(bb, 'B', 12, 18) + dot(cc, 'C', 0, -12) +
+      text(210, 170, 'AB = 4 cm') + note('Hai đường tròn cùng bán kính 4 cm.'),
+      'Hai đường tròn tâm A và B, cùng bán kính AB = 4 cm, cắt nhau tại C.');
+    const p = [210, 60];
+    add('g9-v2-cactivities-activity115:quiz',
+      line(a, b) + line([210, 30], [210, 211], orange) + right(m, a, p) +
+      dot(a, 'A', -12, 17) + dot(b, 'B', 12, 17) + dot(m, 'M', 12, 18) + dot(p, 'P', 13, 0) +
+      line(a, p, green, '5 4') + line(b, p, green, '5 4') +
+      text(155, 99, 'PA = ?', 14) + text(270, 99, 'PB = ?', 14) +
+      text(210, 21, 'AM = MB; PM ⟂ AB') + note('P trên trung trực AB: quan hệ nào luôn đúng?'),
+      'M là trung điểm AB, đường qua M vuông góc AB chứa P; chưa đánh dấu PA, PB bằng nhau.');
+  }
+  add('g9-v2-cactivities-activity120:example:1', pie([0.2, 0.3, 0.5], ['2', '3', '5']) + text(210, 21, 'Tần số: 2, 3, 5') +
+    note('Ba góc quạt lần lượt bằng bao nhiêu?'),
+    'Biểu đồ quạt ứng với ba tần số 2, 3, 5; chưa ghi số đo góc.');
+  add('g9-v2-cyear-review127:example:1', cone('r = 3 cm', 'h = 6 cm', 'Thể tích hình nón V = ?', 3, 6),
+    'Phần hình học của bài hỗn hợp: hình nón bán kính đáy 3 cm, chiều cao 6 cm.');
+
+  window.GeometryExercises.register(9, registry);
+})();
+
+</script>
+<script>
 (() => {
   "use strict";
 
@@ -7804,6 +9955,8 @@ window.MATH_CONTENT[2] = {
   if (!math) throw new Error("Chưa nạp được định dạng phân số. Hãy giữ math-format.js cùng thư mục với index.html.");
   const geometryDefinitions = window.GeometryDefinitions;
   if (!geometryDefinitions) throw new Error("Chưa nạp được geometry-definitions.js.");
+  const exerciseVisuals = window.GeometryExercises;
+  if (!exerciseVisuals) throw new Error("Chưa nạp được exercise-visuals.js.");
   const format = value => math.html(value);
   const content = document.getElementById("content");
   const search = document.getElementById("search");
@@ -7933,8 +10086,8 @@ window.MATH_CONTENT[2] = {
       <section class="visual-lesson"><h2><span class="step-number">01</span> Nhìn hình, hiểu bài</h2>${currentVisuals().lesson(lesson, chapter)}</section>
       ${lesson.theory.some(concept => concept.formula) ? `<div class="key-formulas" aria-label="Công thức cần nhớ">${lesson.theory.filter(concept => concept.formula).map(concept => `<div><small>${escape(concept.title)}</small><div class="formula">${format(concept.formula)}</div></div>`).join("")}</div>` : ""}
       <details class="lesson-notes"><summary>Lời giảng & quy tắc <span>Mở xem chi tiết</span></summary><div class="notes-body"><p class="intro">${format(lesson.intro)}</p><section class="goals"><h2>Mục tiêu</h2><ul>${lesson.goals.map(goal => `<li>${format(goal)}</li>`).join("")}</ul></section>${lesson.theory.map(concept => `<div class="concept"><h3>${escape(concept.title)}</h3><p>${format(concept.text)}</p>${concept.formula ? `<div class="formula">${format(concept.formula)}</div>` : ""}</div>`).join("")}<aside class="tip"><h2>Đừng nhầm nhé</h2>${format(lesson.tip)}</aside></div></details>
-      <section class="lesson-section examples-section"><h2><span class="step-number">02</span> Thử làm</h2><div class="example-grid">${lesson.examples.map((example, exampleIndex) => `<div class="example"><span class="example-label">VÍ DỤ ${exampleIndex + 1}</span><h3>${format(example.question)}</h3><details><summary>Xem cách giải</summary><div class="solution"><ol>${example.steps.map(step => `<li>${format(step)}</li>`).join("")}</ol><div class="answer"><strong>Kết quả: </strong>${format(example.answer)}</div></div></details></div>`).join("")}</div></section>
-      <section class="lesson-section quiz"><h2><span class="step-number">03</span> Chọn đáp án</h2><p class="quiz-question">${format(lesson.quiz.question)}</p><div class="quiz-options">${lesson.quiz.options.map((option, optionIndex) => `<button class="quiz-option" data-answer="${optionIndex}" aria-pressed="false"><span class="choice-letter">${String.fromCharCode(65 + optionIndex)}</span><span class="choice-value">${format(option)}</span></button>`).join("")}</div><div id="quiz-feedback" role="status" hidden></div></section>
+      <section class="lesson-section examples-section"><h2><span class="step-number">02</span> Thử làm</h2><div class="example-grid">${lesson.examples.map((example, exampleIndex) => `<div class="example"><span class="example-label">VÍ DỤ ${exampleIndex + 1}</span><h3>${format(example.question)}</h3>${exerciseVisuals.render(route.grade, lesson, "example", exampleIndex)}<details><summary>Xem cách giải</summary><div class="solution"><ol>${example.steps.map(step => `<li>${format(step)}</li>`).join("")}</ol><div class="answer"><strong>Kết quả: </strong>${format(example.answer)}</div></div></details></div>`).join("")}</div></section>
+      <section class="lesson-section quiz"><h2><span class="step-number">03</span> Chọn đáp án</h2><p class="quiz-question">${format(lesson.quiz.question)}</p>${exerciseVisuals.render(route.grade, lesson, "quiz")}<div class="quiz-options">${lesson.quiz.options.map((option, optionIndex) => `<button class="quiz-option" data-answer="${optionIndex}" aria-pressed="false"><span class="choice-letter">${String.fromCharCode(65 + optionIndex)}</span><span class="choice-value">${format(option)}</span></button>`).join("")}</div><div id="quiz-feedback" role="status" hidden></div></section>
       <div class="lesson-actions"><button class="primary" data-action="complete">${completed.has(lesson.id) ? "✓ Đã học bài này · Bỏ đánh dấu" : "✓ Đánh dấu đã học bài này"}</button><button class="print-button" data-action="print">In bài học / Lưu PDF</button></div>
       <nav class="page-nav" aria-label="Bài trước và bài sau">${index > 0 ? `<a href="${url(route.grade, route.volume, lessons[index - 1].id)}"><small>← BÀI TRƯỚC</small>${escape(label(lessons[index - 1]))}</a>` : ""}${index < lessons.length - 1 ? `<a href="${url(route.grade, route.volume, lessons[index + 1].id)}"><small>BÀI TIẾP THEO →</small>${escape(label(lessons[index + 1]))}</a>` : `<a href="${url(route.grade, route.volume === 1 ? 2 : 1)}"><small>${route.volume === 1 ? "SANG TẬP 2" : "ÔN LẠI TẬP 1"} →</small>Tiếp tục hành trình học toán</a>`}</nav></article>`;
     const disposeGeometry = geometryDefinitions.mount(content);
@@ -10252,6 +12405,7 @@ window.MATH_CONTENT[2] = {
       return value;
     }
     function format(value) { return ref.format(value, settings); }
+    const displayMath = (text, fractions = false) => window.MathFormat.html(text, { fractions });
     function literal(value) {
       return typeof value === 'number' ? String(value) : `(${value.re}+${value.im}*i)`;
     }
@@ -10280,8 +12434,7 @@ window.MATH_CONTENT[2] = {
       else if (view === 'factor') text = ref.factorize(last).map(item => item.prime + (item.exponent > 1 ? '^' + item.exponent : '')).join(' × ') || '1';
       else if (settings.recurring && ref.recurringFormat) text = ref.recurringFormat(last);
       else text = format(last);
-      if (view === 'fraction' && settings.display === 'MATH' && window.MathFormat) result.innerHTML = window.MathFormat.html(text);
-      else result.textContent = text;
+      result.innerHTML = displayMath(text, view === 'fraction' && settings.display === 'MATH');
     }
     function commit(value) {
       preAns = ans; ans = value; last = value; view = 'decimal'; engShift = 0;
@@ -10446,10 +12599,10 @@ window.MATH_CONTENT[2] = {
     function answer(formElement, text) {
       const output = formElement.parentElement.querySelector('.fx-work-result');
       output.removeAttribute('role');
-      output.textContent = text;
+      output.innerHTML = displayMath(text);
     }
     function list(items, action) {
-      return `<div class="fx-menu-grid">${items.map((item, index) => `<button type="button" data-${action}="${escape(item.value === undefined ? item : item.value)}"><span class="fx-code">${String(index + 1).padStart(2, '0')}</span> ${escape(item.label === undefined ? item : item.label)}</button>`).join('')}</div>`;
+      return `<div class="fx-menu-grid">${items.map((item, index) => `<button type="button" data-${action}="${escape(item.value === undefined ? item : item.value)}"><span class="fx-code">${String(index + 1).padStart(2, '0')}</span> ${displayMath(item.label === undefined ? item : item.label)}</button>`).join('')}</div>`;
     }
     function modeMenu() {
       showMenu('MODE · chọn chế độ', list(modeNames.map((value, index) => ({ value, label: value + ' · ' + modeDescriptions[index] })), 'mode'));
@@ -10519,7 +12672,7 @@ window.MATH_CONTENT[2] = {
         vectorGrid();
       } else if (mode === 'STAT') {
         work('STAT · trình soạn dữ liệu', form('statistics',
-          select('type', 'Kiểu thống kê', [['1VAR', '1-VAR'], ['LINEAR', 'A+BX'], ['QUADRATIC', 'A+BX+CX²'], ['LOG', 'A+B ln X'], ['EXP', 'e^(A+BX)'], ['ABX', 'A×B^X'], ['POWER', 'A×X^B'], ['INVERSE', 'A+B/X']], '1VAR') +
+          select('type', 'Kiểu thống kê', [['1VAR', '1-VAR'], ['LINEAR', 'A+BX'], ['QUADRATIC', 'A+BX+CX²'], ['LOG', 'A+B ln X'], ['EXP', 'eᴬ⁺ᴮˣ'], ['ABX', 'A×Bˣ'], ['POWER', 'A×Xᴮ'], ['INVERSE', 'A+B/X']], '1VAR') +
           '<div data-stat-grid></div><div class="fx-fields"><button type="button" data-fx="stat-add">Thêm dòng</button><button type="button" data-fx="stat-remove">Bớt dòng</button></div>' +
           field('estimateX', 'Ước lượng ŷ tại X (tùy chọn)', '') +
           field('estimateY', 'Ước lượng x̂ tại Y (tùy chọn)', ''), 'SETUP → STAT FREQ bật cột tần số. X, Y và tần số là các ô có thể chỉnh.'));
@@ -10976,8 +13129,8 @@ window.MATH_CONTENT[2] = {
           opts({ complex: false, boundX: true }, d.f + ';' + (d.g || '')));
         const output = formElement.parentElement.querySelector('.fx-work-result');
         output.innerHTML = '<table class="fx-data-table"><thead><tr><th>X</th><th>f(X)</th>' + (settings.tableFunctions === 2 ? '<th>g(X)</th>' : '') +
-          '</tr></thead><tbody>' + rows.map(row => '<tr><td>' + escape(format(row.x)) + '</td><td>' + escape(format(row.f)) + '</td>' +
-            (settings.tableFunctions === 2 ? '<td>' + escape(format(row.g)) + '</td>' : '') + '</tr>').join('') + '</tbody></table>';
+          '</tr></thead><tbody>' + rows.map(row => '<tr><td>' + displayMath(format(row.x)) + '</td><td>' + displayMath(format(row.f)) + '</td>' +
+            (settings.tableFunctions === 2 ? '<td>' + displayMath(format(row.g)) + '</td>' : '') + '</tr>').join('') + '</tbody></table>';
       } else if (kind === 'inequality') {
         const value = api.inequality(matrix('ineq', 1, integer(d.degree, 2, 4) + 1)[0], d.relation);
         answer(formElement, value.all ? 'X ∈ ℝ' : value.none ? 'Vô nghiệm' : value.intervals.map(interval =>
@@ -11000,7 +13153,7 @@ window.MATH_CONTENT[2] = {
         const remainder = engine.evaluate(`remainder(${dividend};${divisor})`, { complex: false });
         commit(quotient);
         answer(formElement, `Thương = ${format(quotient)}\nR = ${format(remainder)}\n${dividend} = ${divisor} × (${quotient}) + (${remainder})`);
-        result.textContent = `${format(quotient)} R ${format(remainder)}`;
+        result.innerHTML = displayMath(`${format(quotient)} R ${format(remainder)}`);
       } else if (kind === 'normal-stat') {
         const sd = number('sd');
         if (sd <= 0) fail('Độ lệch chuẩn σ phải dương.');

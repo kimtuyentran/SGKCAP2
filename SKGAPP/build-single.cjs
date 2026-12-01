@@ -22,7 +22,9 @@ const scripts = [
   "data-volume1.js", "data-volume2.js", "data-grade7.js", "data-grade8.js", "data-grade9.js",
   "math-format.js", "visuals.js", "visuals-grade7.js", "visuals-grade8.js", "visuals-grade9.js",
   "geometry-definitions.js", "geometry-definitions-grade6.js", "geometry-definitions-grade7.js",
-  "geometry-definitions-grade8.js", "geometry-definitions-grade9.js", "app.js",
+  "geometry-definitions-grade8.js", "geometry-definitions-grade9.js",
+  "exercise-visuals.js", "exercise-visuals-grade6.js", "exercise-visuals-grade7.js",
+  "exercise-visuals-grade8.js", "exercise-visuals-grade9.js", "app.js",
   "calculator-engine.js", "calculator-modes.js", "calculator-reference.js", "calculator.js"
 ].map(name => {
   const source = read(name);

@@ -74,6 +74,34 @@
     return { end, value: source.slice(start, end) };
   }
 
+  function powerTokens(source) {
+    const result = [];
+    const ranges = protectedRanges(source);
+    let plainStart = 0;
+    let rangeIndex = 0;
+    for (let i = 0; i < source.length; i++) {
+      while (rangeIndex < ranges.length && ranges[rangeIndex][1] <= i) rangeIndex++;
+      if (rangeIndex < ranges.length && ranges[rangeIndex][0] <= i) {
+        i = ranges[rangeIndex][1] - 1;
+        continue;
+      }
+      if (source[i] !== '^' || !/[\p{L}\p{N}₀-₉)⁰¹²³⁴⁵⁶⁷⁸⁹]/u.test(source[i - 1] || '')) continue;
+      const end = powerEnd(source, i);
+      if (end === null) continue;
+      if (plainStart < i) result.push({ type: 'text', text: source.slice(plainStart, i) });
+      const grouped = source[i + 1] === '(';
+      result.push({
+        type: 'power',
+        exponent: source.slice(i + (grouped ? 2 : 1), end - (grouped ? 1 : 0)),
+        source: source.slice(i, end)
+      });
+      i = end - 1;
+      plainStart = end;
+    }
+    if (plainStart < source.length) result.push({ type: 'text', text: source.slice(plainStart) });
+    return result;
+  }
+
   function tokens(value) {
     const source = String(value);
     const result = [];
@@ -85,6 +113,13 @@
       if (rangeIndex < ranges.length && ranges[rangeIndex][0] <= i) {
         i = ranges[rangeIndex][1];
         continue;
+      }
+      if (source[i] === '^') {
+        const end = powerEnd(source, i);
+        if (end !== null) {
+          i = end;
+          continue;
+        }
       }
       if (word(source[i - 1]) || superscript(source[i - 1]) ||
           source[i - 1] === '^' || source[i - 1] === '√' ||
@@ -126,15 +161,22 @@
       plainStart = i;
     }
     if (plainStart < source.length) result.push({ type: 'text', text: source.slice(plainStart) });
-    return result;
+    return result.flatMap(part => part.type === 'text' ? powerTokens(part.text) : [part]);
   }
 
   function operand(value) {
     const parts = tokens(value);
-    if (parts.some(part => part.type === 'fraction')) {
-      return `<mrow>${parts.map(part => part.type === 'fraction'
-        ? fractionMath(part)
-        : `<mtext xml:space="preserve">${escape(part.text)}</mtext>`).join('')}</mrow>`;
+    if (parts.some(part => part.type !== 'text')) {
+      const nodes = [];
+      for (const part of parts) {
+        if (part.type === 'power') {
+          nodes.push(`<msup>${nodes.pop() || '<mrow></mrow>'}${operand(part.exponent)}</msup>`);
+        } else {
+          nodes.push(part.type === 'fraction' ? fractionMath(part) :
+            `<mtext xml:space="preserve">${escape(part.text)}</mtext>`);
+        }
+      }
+      return `<mrow>${nodes.join('')}</mrow>`;
     }
     if (/^\d+(?:[.,]\d+)?$/.test(value)) return `<mn>${escape(value)}</mn>`;
     if (/^[a-zA-Z]+[₀-₉]*$/.test(value)) return `<mi>${escape(value)}</mi>`;
@@ -145,8 +187,9 @@
     return `<mfrac>${operand(part.numerator)}${operand(part.denominator)}</mfrac>`;
   }
 
-  function html(value) {
-    return tokens(value).map(part => part.type === 'text' ? escape(part.text) :
+  function html(value, { fractions = true } = {}) {
+    return (fractions ? tokens(value) : powerTokens(String(value))).map(part => part.type === 'text' ? escape(part.text) :
+      part.type === 'power' ? `<sup class="math-power">${html(part.exponent, { fractions })}</sup>` :
       `<math xmlns="http://www.w3.org/1998/Math/MathML" class="inline-fraction" display="inline" aria-label="${escape(part.source)}">${fractionMath(part)}</math>`).join('');
   }
 
@@ -179,6 +222,16 @@
         return {
           width: length, top: -0.8 * size, bottom: 0.2 * size,
           draw: (x, y) => textElement(x, y, part.text, size, color, 'start', length)
+        };
+      }
+      if (part.type === 'power') {
+        const exponent = layout(part.exponent, size * 0.7, color);
+        const offset = -0.55 * size;
+        return {
+          width: exponent.width,
+          top: offset + exponent.top,
+          bottom: offset + exponent.bottom,
+          draw: (x, y) => exponent.draw(x, y + offset)
         };
       }
       const numerator = layout(part.numerator, size * 0.72, color);
@@ -222,7 +275,7 @@
       throw new RangeError('Unsupported SVG text anchor.');
     }
     const source = String(value);
-    if (!tokens(source).some(part => part.type === 'fraction')) {
+    if (!tokens(source).some(part => part.type !== 'text')) {
       return textElement(originX, originY, source, fontSize, color, anchor);
     }
     const box = layout(source, fontSize, color);

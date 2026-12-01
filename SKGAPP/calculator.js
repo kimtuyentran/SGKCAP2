@@ -124,6 +124,7 @@
       return value;
     }
     function format(value) { return ref.format(value, settings); }
+    const displayMath = (text, fractions = false) => window.MathFormat.html(text, { fractions });
     function literal(value) {
       return typeof value === 'number' ? String(value) : `(${value.re}+${value.im}*i)`;
     }
@@ -152,8 +153,7 @@
       else if (view === 'factor') text = ref.factorize(last).map(item => item.prime + (item.exponent > 1 ? '^' + item.exponent : '')).join(' × ') || '1';
       else if (settings.recurring && ref.recurringFormat) text = ref.recurringFormat(last);
       else text = format(last);
-      if (view === 'fraction' && settings.display === 'MATH' && window.MathFormat) result.innerHTML = window.MathFormat.html(text);
-      else result.textContent = text;
+      result.innerHTML = displayMath(text, view === 'fraction' && settings.display === 'MATH');
     }
     function commit(value) {
       preAns = ans; ans = value; last = value; view = 'decimal'; engShift = 0;
@@ -318,10 +318,10 @@
     function answer(formElement, text) {
       const output = formElement.parentElement.querySelector('.fx-work-result');
       output.removeAttribute('role');
-      output.textContent = text;
+      output.innerHTML = displayMath(text);
     }
     function list(items, action) {
-      return `<div class="fx-menu-grid">${items.map((item, index) => `<button type="button" data-${action}="${escape(item.value === undefined ? item : item.value)}"><span class="fx-code">${String(index + 1).padStart(2, '0')}</span> ${escape(item.label === undefined ? item : item.label)}</button>`).join('')}</div>`;
+      return `<div class="fx-menu-grid">${items.map((item, index) => `<button type="button" data-${action}="${escape(item.value === undefined ? item : item.value)}"><span class="fx-code">${String(index + 1).padStart(2, '0')}</span> ${displayMath(item.label === undefined ? item : item.label)}</button>`).join('')}</div>`;
     }
     function modeMenu() {
       showMenu('MODE · chọn chế độ', list(modeNames.map((value, index) => ({ value, label: value + ' · ' + modeDescriptions[index] })), 'mode'));
@@ -391,7 +391,7 @@
         vectorGrid();
       } else if (mode === 'STAT') {
         work('STAT · trình soạn dữ liệu', form('statistics',
-          select('type', 'Kiểu thống kê', [['1VAR', '1-VAR'], ['LINEAR', 'A+BX'], ['QUADRATIC', 'A+BX+CX²'], ['LOG', 'A+B ln X'], ['EXP', 'e^(A+BX)'], ['ABX', 'A×B^X'], ['POWER', 'A×X^B'], ['INVERSE', 'A+B/X']], '1VAR') +
+          select('type', 'Kiểu thống kê', [['1VAR', '1-VAR'], ['LINEAR', 'A+BX'], ['QUADRATIC', 'A+BX+CX²'], ['LOG', 'A+B ln X'], ['EXP', 'eᴬ⁺ᴮˣ'], ['ABX', 'A×Bˣ'], ['POWER', 'A×Xᴮ'], ['INVERSE', 'A+B/X']], '1VAR') +
           '<div data-stat-grid></div><div class="fx-fields"><button type="button" data-fx="stat-add">Thêm dòng</button><button type="button" data-fx="stat-remove">Bớt dòng</button></div>' +
           field('estimateX', 'Ước lượng ŷ tại X (tùy chọn)', '') +
           field('estimateY', 'Ước lượng x̂ tại Y (tùy chọn)', ''), 'SETUP → STAT FREQ bật cột tần số. X, Y và tần số là các ô có thể chỉnh.'));
@@ -848,8 +848,8 @@
           opts({ complex: false, boundX: true }, d.f + ';' + (d.g || '')));
         const output = formElement.parentElement.querySelector('.fx-work-result');
         output.innerHTML = '<table class="fx-data-table"><thead><tr><th>X</th><th>f(X)</th>' + (settings.tableFunctions === 2 ? '<th>g(X)</th>' : '') +
-          '</tr></thead><tbody>' + rows.map(row => '<tr><td>' + escape(format(row.x)) + '</td><td>' + escape(format(row.f)) + '</td>' +
-            (settings.tableFunctions === 2 ? '<td>' + escape(format(row.g)) + '</td>' : '') + '</tr>').join('') + '</tbody></table>';
+          '</tr></thead><tbody>' + rows.map(row => '<tr><td>' + displayMath(format(row.x)) + '</td><td>' + displayMath(format(row.f)) + '</td>' +
+            (settings.tableFunctions === 2 ? '<td>' + displayMath(format(row.g)) + '</td>' : '') + '</tr>').join('') + '</tbody></table>';
       } else if (kind === 'inequality') {
         const value = api.inequality(matrix('ineq', 1, integer(d.degree, 2, 4) + 1)[0], d.relation);
         answer(formElement, value.all ? 'X ∈ ℝ' : value.none ? 'Vô nghiệm' : value.intervals.map(interval =>
@@ -872,7 +872,7 @@
         const remainder = engine.evaluate(`remainder(${dividend};${divisor})`, { complex: false });
         commit(quotient);
         answer(formElement, `Thương = ${format(quotient)}\nR = ${format(remainder)}\n${dividend} = ${divisor} × (${quotient}) + (${remainder})`);
-        result.textContent = `${format(quotient)} R ${format(remainder)}`;
+        result.innerHTML = displayMath(`${format(quotient)} R ${format(remainder)}`);
       } else if (kind === 'normal-stat') {
         const sd = number('sd');
         if (sd <= 0) fail('Độ lệch chuẩn σ phải dương.');
