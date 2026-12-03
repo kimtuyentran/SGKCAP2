@@ -15,6 +15,7 @@
   const notice = document.getElementById("notice");
   const progressKey = "goc-toan-completed-v1";
   const answers = new Map();
+  const practiceAnswers = new Map();
   let completed = new Set();
   let route = { grade: 6, volume: 1, lessonId: "" };
   let disposeDefinition = () => {};
@@ -121,6 +122,103 @@
     content.innerHTML = `<div class="breadcrumb">Tủ sách <span>/</span> Lớp ${route.grade} <span>/</span> Tập ${route.volume}</div><section class="empty-state"><div class="empty-symbol" aria-hidden="true">▤</div><span class="eyebrow">CHƯA NẠP ĐƯỢC TÀI LIỆU</span><h1>Toán ${route.grade} · Tập ${route.volume}</h1><p>Hãy giữ các tệp dữ liệu, định dạng toán và hình minh họa cùng thư mục với index.html, hoặc mở bản goc-toan.html đã gộp.</p><a class="primary" href="${url(6, 1)}">Về Toán lớp 6 <span aria-hidden="true">→</span></a></section>`;
   }
 
+  function highlightDefinition(definition) {
+    const text = String(definition).trim();
+    const match = text.match(/^(.{4,80}?)(?:[.:;]|$)/);
+    if (!match || match[1] === text) return format(text);
+    const emphasized = match[1].replace(/[.:;]\s*$/, '').trim();
+    const rest = text.slice(match[0].length).trim();
+    return `<strong>${format(emphasized)}</strong>${rest ? ` ${format(rest)}` : ""}`;
+  }
+
+  function normalizeAnswer(value) {
+    return normalize(String(value)).replace(/[−–]/g, "-")
+      .replace(/\s+/g, "").replace(/[.。]$/, "");
+  }
+
+  function numericAnswer(value) {
+    const text = String(value).trim().replace(/[−–]/g, "-").replace(/,/g, ".").replace(/\s+/g, "");
+    if (text.length > 512) return null;
+    const decimal = text.match(/^([+-]?\d+)(?:\.(\d+))?$/);
+    if (decimal) {
+      const places = decimal[2] || "";
+      return { numerator: BigInt(decimal[1] + places), denominator: 10n ** BigInt(places.length) };
+    }
+    const fraction = text.match(/^([+-]?\d+)\/([+-]?\d+)$/);
+    if (fraction && BigInt(fraction[2]) !== 0n) {
+      return { numerator: BigInt(fraction[1]), denominator: BigInt(fraction[2]) };
+    }
+    return null;
+  }
+
+  function acceptsAnswer(given, expected) {
+    if (normalizeAnswer(given) === normalizeAnswer(expected)) return true;
+    const left = numericAnswer(given);
+    const right = numericAnswer(expected);
+    return left !== null && right !== null &&
+      left.numerator * right.denominator === right.numerator * left.denominator;
+  }
+
+  function buildPractice(lesson, set = "self") {
+    if (set === "sgk") {
+      const textbook = window.SGK_PRACTICE?.[lesson.id];
+      if (!textbook) throw new Error(`Chưa có bài tập SGK chuyển đổi cho ${lesson.id}.`);
+      return { ...textbook, fromTextbook: true };
+    }
+    if (lesson.practice?.multipleChoice || lesson.practice?.trueFalse || lesson.practice?.shortAnswer) return lesson.practice;
+
+    const multipleChoice = [];
+    if (lesson.quiz?.question) {
+      multipleChoice.push({ question: lesson.quiz.question, options: lesson.quiz.options, answer: lesson.quiz.answer, explanation: lesson.quiz.explanation });
+    }
+    lesson.examples.slice(0, 3).forEach((example, index) => {
+      const distractors = ["Chưa đủ dữ kiện để kết luận", "Kết quả ngược lại", "Sai đơn vị hoặc sai dấu"];
+      multipleChoice.push({
+        question: `Trong Ví dụ ${index + 1} của bài này, kết quả đúng là gì?`,
+        options: [example.answer, ...distractors].slice(0, 4),
+        answer: 0,
+        explanation: `Kết quả của Ví dụ ${index + 1} là ${example.answer}`
+      });
+    });
+
+    const trueFalse = [
+      { statement: `Nội dung “${lesson.definition}" thuộc kiến thức của bài ${lesson.title}.`, answer: true, explanation: "Đây là định nghĩa ngắn của bài." },
+      { statement: `Nội dung “${lesson.title}" không liên quan đến kiến thức trong bài.`, answer: false, explanation: `“${lesson.title}” chính là tên bài học.` }
+    ];
+    lesson.theory.slice(0, 3).forEach(concept => {
+      trueFalse.push({ statement: `${concept.title}: ${concept.text}`, answer: true, explanation: concept.text });
+    });
+
+    const shortAnswer = lesson.examples.slice(0, 3).map((example, index) => ({
+      question: `Nêu kết quả của Ví dụ ${index + 1}.`,
+      accepted: [example.answer],
+      explanation: `Kết quả là ${example.answer}`
+    }));
+    if (!shortAnswer.length && lesson.quiz?.options) {
+      shortAnswer.push({ question: lesson.quiz.question, accepted: [lesson.quiz.options[lesson.quiz.answer]], explanation: lesson.quiz.explanation });
+    }
+
+    return { multipleChoice, trueFalse, shortAnswer };
+  }
+
+  function renderPractice(practice, lesson) {
+    const set = practice.fromTextbook ? "sgk" : "self";
+    const illustration = (type, index) => practice.fromTextbook
+      ? exerciseVisuals.render(route.grade, lesson, `sgk-${type}`, index)
+      : "";
+    const source = item => item.source
+      ? `<small class="practice-source">Chuyển đổi từ bài ${escape(item.source.exercise)} · SGK trang ${escape(item.source.page)}</small>`
+      : "";
+    const multiple = practice.multipleChoice.map((item, index) => `<div class="practice-card"><span class="practice-kind">Câu ABCD ${index + 1}</span>${source(item)}<p>${format(item.question)}</p>${illustration("multipleChoice", index)}<div class="practice-options">${item.options.map((option, optionIndex) => `<button type="button" class="practice-option" data-practice="mc" data-practice-index="${index}" data-answer="${optionIndex}" aria-pressed="false"><span class="choice-letter">${String.fromCharCode(65 + optionIndex)}</span><span>${format(option)}</span></button>`).join("")}</div><div class="practice-feedback" data-feedback="mc-${index}" role="status" hidden></div></div>`).join("");
+    const trueFalse = practice.trueFalse.map((item, index) => `<div class="practice-card"><span class="practice-kind">Câu Đúng/Sai ${index + 1}</span>${source(item)}<p>${format(item.statement)}</p>${illustration("trueFalse", index)}<div class="practice-tf"><button type="button" class="practice-option" data-practice="tf" data-practice-index="${index}" data-answer="true" aria-pressed="false">Đúng</button><button type="button" class="practice-option" data-practice="tf" data-practice-index="${index}" data-answer="false" aria-pressed="false">Sai</button></div><div class="practice-feedback" data-feedback="tf-${index}" role="status" hidden></div></div>`).join("");
+    const shortAnswer = practice.shortAnswer.map((item, index) => `<div class="practice-card"><span class="practice-kind">Trả lời ngắn ${index + 1}</span>${source(item)}<label for="${set}-short-${index}">${format(item.question)}</label>${illustration("shortAnswer", index)}<div class="short-row"><input id="${set}-short-${index}" class="short-answer-input" data-practice="short" data-practice-index="${index}" type="text" maxlength="512" autocomplete="off" placeholder="Nhập đáp án"><button type="button" class="practice-submit" data-practice="short-submit" data-practice-index="${index}">Kiểm tra</button></div><div class="practice-feedback" data-feedback="short-${index}" role="status" hidden></div></div>`).join("");
+    const title = practice.fromTextbook ? "Bài tập SGK mới" : "Luyện tập trắc nghiệm · Tự soạn";
+    const intro = practice.fromTextbook
+      ? "Đề bài được chuyển từ SGK sang ba dạng trắc nghiệm, giữ dữ kiện của bài gốc. Số bài và trang nguồn được ghi ở từng câu. Đây là các câu đã chuyển đổi, chưa phải toàn bộ bài tập trong sách."
+      : "Câu hỏi tự soạn từ kiến thức và ví dụ trên trang; chưa phải đề bài được chuyển từ SGK.";
+    return `<section id="${set}-practice" class="lesson-section practice-section${practice.fromTextbook ? " sgk-practice-section" : ""}" data-practice-set="${set}" tabindex="-1"><h2><span class="step-number">${practice.fromTextbook ? "05" : "04"}</span> ${title}</h2>${practice.fromTextbook ? '<span class="sgk-new-badge">MỚI · ĐỀ BÀI CHUYỂN TỪ SGK</span>' : ""}<p class="practice-intro">${intro}</p><div class="practice-block"><h3>Loại 1 · Chọn một đáp án</h3>${multiple}</div><div class="practice-block"><h3>Loại 2 · Đúng hoặc sai</h3>${trueFalse}</div><div class="practice-block"><h3>Loại 3 · Trả lời ngắn</h3>${shortAnswer}</div></section>`;
+  }
+
   function renderLesson(book, lesson) {
     const lessons = allLessons(book);
     const index = lessons.indexOf(lesson);
@@ -129,20 +227,83 @@
       throw new Error(`Bài ${lesson.id} chưa có định nghĩa ngắn.`);
     }
     const definitionVisual = geometryDefinitions.render(route.grade, lesson) || currentVisuals().definition?.(lesson) || "";
+    const practice = buildPractice(lesson);
+    const sgkPractice = window.SGK_PRACTICE?.[lesson.id] ? buildPractice(lesson, "sgk") : null;
+    const sgkCount = sgkPractice ? sgkPractice.multipleChoice.length + sgkPractice.trueFalse.length + sgkPractice.shortAnswer.length : 0;
     content.innerHTML = `<div class="breadcrumb"><a href="${url(route.grade, route.volume)}">Toán ${route.grade} · Tập ${route.volume}</a><span>/</span>${escape(chapter.title)}</div>
-      <article><header class="lesson-header"><span class="tag">${lesson.kind === "review" ? "ÔN TẬP" : lesson.kind === "activity" ? "THỰC HÀNH" : `BÀI ${lesson.number}`}</span><h1>${escape(lesson.title)}</h1><div class="lesson-meta"><span>SGK · Trang ${lesson.page}</span><span>·</span><span>2 ví dụ</span></div></header>
-      <section class="lesson-definition" aria-label="Định nghĩa ngắn"><span>ĐỊNH NGHĨA NGẮN</span><p>${format(lesson.definition)}</p>${definitionVisual}</section>
+      <article><header class="lesson-header"><span class="tag">${lesson.kind === "review" ? "ÔN TẬP" : lesson.kind === "activity" ? "THỰC HÀNH" : `BÀI ${lesson.number}`}</span><h1>${escape(lesson.title)}</h1><div class="lesson-meta"><span>SGK · Trang ${lesson.page}</span><span>·</span><span>2 ví dụ</span></div>${sgkPractice ? `<button type="button" class="secondary sgk-jump-button" data-action="jump-sgk" aria-controls="sgk-practice">Bài tập SGK mới <span>${sgkCount} câu · Đi tới bài tập ↓</span></button>` : ""}</header>
+      <section class="lesson-definition" aria-label="Định nghĩa ngắn"><span>ĐỊNH NGHĨA NGẮN</span><p>${highlightDefinition(lesson.definition)}</p>${definitionVisual}</section>
       <section class="visual-lesson"><h2><span class="step-number">01</span> Nhìn hình, hiểu bài</h2>${currentVisuals().lesson(lesson, chapter)}</section>
       ${lesson.theory.some(concept => concept.formula) ? `<div class="key-formulas" aria-label="Công thức cần nhớ">${lesson.theory.filter(concept => concept.formula).map(concept => `<div><small>${escape(concept.title)}</small><div class="formula">${format(concept.formula)}</div></div>`).join("")}</div>` : ""}
       <details class="lesson-notes"><summary>Lời giảng & quy tắc <span>Mở xem chi tiết</span></summary><div class="notes-body"><p class="intro">${format(lesson.intro)}</p><section class="goals"><h2>Mục tiêu</h2><ul>${lesson.goals.map(goal => `<li>${format(goal)}</li>`).join("")}</ul></section>${lesson.theory.map(concept => `<div class="concept"><h3>${escape(concept.title)}</h3><p>${format(concept.text)}</p>${concept.formula ? `<div class="formula">${format(concept.formula)}</div>` : ""}</div>`).join("")}<aside class="tip"><h2>Đừng nhầm nhé</h2>${format(lesson.tip)}</aside></div></details>
       <section class="lesson-section examples-section"><h2><span class="step-number">02</span> Thử làm</h2><div class="example-grid">${lesson.examples.map((example, exampleIndex) => `<div class="example"><span class="example-label">VÍ DỤ ${exampleIndex + 1}</span><h3>${format(example.question)}</h3>${exerciseVisuals.render(route.grade, lesson, "example", exampleIndex)}<details><summary>Xem cách giải</summary><div class="solution"><ol>${example.steps.map(step => `<li>${format(step)}</li>`).join("")}</ol><div class="answer"><strong>Kết quả: </strong>${format(example.answer)}</div></div></details></div>`).join("")}</div></section>
       <section class="lesson-section quiz"><h2><span class="step-number">03</span> Chọn đáp án</h2><p class="quiz-question">${format(lesson.quiz.question)}</p>${exerciseVisuals.render(route.grade, lesson, "quiz")}<div class="quiz-options">${lesson.quiz.options.map((option, optionIndex) => `<button class="quiz-option" data-answer="${optionIndex}" aria-pressed="false"><span class="choice-letter">${String.fromCharCode(65 + optionIndex)}</span><span class="choice-value">${format(option)}</span></button>`).join("")}</div><div id="quiz-feedback" role="status" hidden></div></section>
+      ${renderPractice(practice, lesson)}
+      ${sgkPractice ? renderPractice(sgkPractice, lesson) : ""}
       <div class="lesson-actions"><button class="primary" data-action="complete">${completed.has(lesson.id) ? "✓ Đã học bài này · Bỏ đánh dấu" : "✓ Đánh dấu đã học bài này"}</button><button class="print-button" data-action="print">In bài học / Lưu PDF</button></div>
       <nav class="page-nav" aria-label="Bài trước và bài sau">${index > 0 ? `<a href="${url(route.grade, route.volume, lessons[index - 1].id)}"><small>← BÀI TRƯỚC</small>${escape(label(lessons[index - 1]))}</a>` : ""}${index < lessons.length - 1 ? `<a href="${url(route.grade, route.volume, lessons[index + 1].id)}"><small>BÀI TIẾP THEO →</small>${escape(label(lessons[index + 1]))}</a>` : `<a href="${url(route.grade, route.volume === 1 ? 2 : 1)}"><small>${route.volume === 1 ? "SANG TẬP 2" : "ÔN LẠI TẬP 1"} →</small>Tiếp tục hành trình học toán</a>`}</nav></article>`;
     const disposeGeometry = geometryDefinitions.mount(content);
     const disposeExisting = currentVisuals().mountDefinition?.(content) || (() => {});
     disposeDefinition = () => { disposeGeometry(); disposeExisting(); };
     if (answers.has(lesson.id)) showAnswer(lesson, answers.get(lesson.id));
+    [practice, sgkPractice].filter(Boolean).forEach(group => {
+      const set = group.fromTextbook ? "sgk" : "self";
+      [["multipleChoice", "mc"], ["trueFalse", "tf"], ["shortAnswer", "short"]].forEach(([field, type]) => {
+        group[field].forEach((item, index) => {
+          const value = practiceAnswers.get(`${lesson.id}:${set}:${type}:${index}`);
+          if (value !== undefined) showPracticeAnswer(lesson, group, type, index, value);
+        });
+      });
+    });
+  }
+
+  function showPracticeAnswer(lesson, practice, type, index, value) {
+    const set = practice.fromTextbook ? "sgk" : "self";
+    const section = document.getElementById(`${set}-practice`);
+    const key = `${lesson.id}:${set}:${type}:${index}`;
+    const feedback = section.querySelector(`[data-feedback="${type}-${index}"]`);
+    if (type === "short" && !String(value).trim()) {
+      feedback.className = "practice-feedback incorrect";
+      feedback.textContent = "Em hãy nhập đáp án trước khi kiểm tra.";
+      feedback.hidden = false;
+      return;
+    }
+    practiceAnswers.set(key, value);
+    let correct = false;
+    let message = "";
+
+    if (type === "mc") {
+      const item = practice.multipleChoice[index];
+      correct = Number(value) === item.answer;
+      message = correct ? `Đúng rồi! ${item.explanation}` : `Chưa đúng. ${item.explanation}`;
+      section.querySelectorAll(`[data-practice="mc"][data-practice-index="${index}"]`).forEach((button, buttonIndex) => {
+        button.classList.toggle("selected", buttonIndex === Number(value));
+        button.setAttribute("aria-pressed", String(buttonIndex === Number(value)));
+      });
+    } else if (type === "tf") {
+      const item = practice.trueFalse[index];
+      const selected = value === true || value === "true";
+      correct = selected === item.answer;
+      message = correct ? `Đúng rồi! ${item.explanation}` : `Chưa đúng. ${item.explanation}`;
+      section.querySelectorAll(`[data-practice="tf"][data-practice-index="${index}"]`).forEach(button => {
+        const selectedButton = (button.dataset.answer === "true") === selected;
+        button.classList.toggle("selected", selectedButton);
+        button.setAttribute("aria-pressed", String(selectedButton));
+      });
+    } else if (type === "short") {
+      const item = practice.shortAnswer[index];
+      const input = document.getElementById(`${set}-short-${index}`);
+      if (input) input.value = value;
+      const given = normalizeAnswer(value);
+      correct = given.length > 0 && item.accepted.some(answer => acceptsAnswer(value, answer));
+      message = correct ? `Đúng rồi! ${item.explanation}` : `Chưa đúng. Gợi ý: ${item.explanation}`;
+    }
+
+    if (feedback) {
+      feedback.className = `practice-feedback${correct ? "" : " incorrect"}`;
+      feedback.innerHTML = format(message);
+      feedback.hidden = false;
+    }
   }
 
   function showAnswer(lesson, selected) {
@@ -177,7 +338,7 @@
     } else renderOverview(book);
     const activeLesson = allLessons(book).find(item => item.id === route.lessonId);
     const title = activeLesson ? activeLesson.title : `Toán ${route.grade} · Tập ${route.volume}`;
-    document.title = `${title} | Góc Toán`;
+    document.title = `${title} | Toán cấp 2`;
     document.querySelector(".site-footer").textContent = `Theo chủ đề SGK Toán ${route.grade} · Kết nối tri thức. Định nghĩa, hình minh họa và ví dụ tự soạn.`;
   }
 
@@ -218,9 +379,27 @@
       window.print();
       return;
     }
+    if (button.dataset.action === "jump-sgk") {
+      const section = document.getElementById("sgk-practice");
+      section.focus({ preventScroll: true });
+      section.scrollIntoView({ block: "start" });
+      return;
+    }
     const lesson = allLessons(currentBook()).find(item => item.id === route.lessonId);
     if (!lesson) return;
-    if (button.dataset.answer !== undefined) showAnswer(lesson, Number(button.dataset.answer));
+    if (button.dataset.answer !== undefined && !button.dataset.practice) showAnswer(lesson, Number(button.dataset.answer));
+    if (button.dataset.practice === "mc") {
+      showPracticeAnswer(lesson, buildPractice(lesson, button.closest("[data-practice-set]").dataset.practiceSet), "mc", Number(button.dataset.practiceIndex), Number(button.dataset.answer));
+    }
+    if (button.dataset.practice === "tf") {
+      showPracticeAnswer(lesson, buildPractice(lesson, button.closest("[data-practice-set]").dataset.practiceSet), "tf", Number(button.dataset.practiceIndex), button.dataset.answer);
+    }
+    if (button.dataset.practice === "short-submit") {
+      const index = Number(button.dataset.practiceIndex);
+      const set = button.closest("[data-practice-set]").dataset.practiceSet;
+      const input = document.getElementById(`${set}-short-${index}`);
+      showPracticeAnswer(lesson, buildPractice(lesson, set), "short", index, input ? input.value : "");
+    }
     if (button.dataset.action === "complete") {
       if (completed.has(lesson.id)) completed.delete(lesson.id);
       else completed.add(lesson.id);
@@ -235,6 +414,13 @@
       }
       button.textContent = completed.has(lesson.id) ? "✓ Đã học bài này · Bỏ đánh dấu" : "✓ Đánh dấu đã học bài này";
       renderNavigation(currentBook());
+    }
+  });
+  content.addEventListener("keydown", event => {
+    const input = event.target.closest(".short-answer-input");
+    if (event.key === "Enter" && input) {
+      event.preventDefault();
+      input.closest(".practice-card").querySelector('[data-practice="short-submit"]').click();
     }
   });
   let printDetails = [];

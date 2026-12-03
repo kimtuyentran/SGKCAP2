@@ -212,7 +212,7 @@
   function textElement(x, y, value, size, color, anchor, length) {
     const fit = length === undefined ? '' :
       ` xml:space="preserve" textLength="${length}" lengthAdjust="spacingAndGlyphs"`;
-    return `<text x="${escape(x)}" y="${escape(y)}" font-size="${escape(size)}" fill="${escape(color)}" stroke="none" text-anchor="${escape(anchor)}" font-family="Arial, sans-serif"${fit}>${escape(value)}</text>`;
+    return `<text x="${escape(x)}" y="${escape(y)}" font-size="${escape(size)}" fill="${escape(color)}" stroke="none" text-anchor="${escape(anchor)}" font-family="Arial, sans-serif" font-weight="700" paint-order="stroke fill"${fit}>${escape(value)}</text>`;
   }
 
   function layout(value, size, color) {

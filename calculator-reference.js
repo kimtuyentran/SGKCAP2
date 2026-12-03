@@ -180,6 +180,7 @@
             ? scientific(parts) : plain(parts);
       }
       if (number < 0 && parts.digits !== '0') text = '-' + text;
+      if (/^-?\d+$/.test(text)) text = text.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
       return decimal === 'COMMA' ? text.replace('.', ',') : text;
     }
     if (typeof value === 'number') return real(value);
@@ -347,7 +348,7 @@
   function recurringFormat(value) {
     value = finite(value);
     // Recover only short, round-tripping rationals; never label arbitrary reals as repeating.
-    if (Math.abs(value) > 1e9) return format(value);
+    if (Number.isInteger(value) || Math.abs(value) > 1e9) return format(value);
     const rational = fraction(value);
     if (rational.approx) return format(value);
     const denominator = BigInt(rational.denominator);
